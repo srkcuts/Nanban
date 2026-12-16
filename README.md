@@ -21,4 +21,12 @@ Give each friend their email and password. To start a chat, tap + and type their
 - The anon key in `config.js` is public by design. The database rules (row level security) are what protect messages: only the two people in a chat can read or write it. These rules were tested locally (12 checks).
 - Free Supabase projects pause after 1 week with no activity. Opening the app weekly avoids it.
 - Update `CACHE` in `sw.js` (nanban-v1 to v2) when you change app files, so phones pick up the new version.
-- Next: Phase 2 photos and stickers.
+- Phase 2 (photos and stickers): see below.
+
+## Phase 2 update: photos and stickers
+
+1. Supabase > SQL Editor > New query > paste all of `sql/phase2.sql` > Run. (Needs `schema.sql` run first.)
+2. Replace these files in the GitHub repo with the ones from the zip: `index.html`, `style.css`, `app.js`, `sw.js`. Add `sql/phase2.sql` too. Do not touch `config.js`.
+3. Wait 1-2 minutes, open the site, Ctrl+Shift+R (phone: close and reopen the app).
+
+What you get: photo button (auto-shrunk to about 1280 px before upload, so the free 1 GB lasts long), sticker button with 16 built-in stickers and "Mine" for your own picture stickers. Photos are in a private bucket, only the two people in that chat can open them.

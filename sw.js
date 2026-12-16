@@ -1,4 +1,4 @@
-const CACHE = 'nanban-v1';
+const CACHE = 'nanban-v2';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'config.js', 'vendor/supabase.js', 'manifest.webmanifest', 'icons/icon-192.png'];
 
 self.addEventListener('install', (e) => {

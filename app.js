@@ -7,12 +7,24 @@
     return;
   }
   const sb = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
+  const BUCKET = 'chat-media';
+  const COLS = 'id, sender_id, body, kind, media_path, created_at';
 
-  let me = null;            // { id, email, username, display_name }
+  let me = null;            // { id, username, display_name }
   let current = null;       // { id, other }
   let channel = null;
   let shownIds = new Set();
   let lastDay = '';
+
+  // Built-in stickers: drawn by the app, nothing is stored. Message body is "builtin:<id>".
+  const BUILTIN = [
+    ['super', 'SUPER!', '#ffd84d', 0], ['sorry', 'SORRY', '#ffc2b8', 1], ['okda', 'OK DA', '#bfe8cb', 0],
+    ['enga', 'ENGA?', '#cdd6ff', 1], ['lol', 'LOL', '#f2dcf5', 0], ['night', 'GOOD NIGHT', '#d4af37', 1],
+    ['seri', 'SERI', '#ffe2c7', 0], ['aama', 'AAMA', '#c8f0ee', 1], ['illa', 'ILLA', '#ffd0dc', 0],
+    ['dei', 'DEI!', '#e6f2a8', 1], ['vaa', 'VAA DA', '#ffd84d', 0], ['thanks', 'THANKS', '#bfe8cb', 1],
+    ['love', 'LOVE U', '#ffc2d4', 0], ['miss', 'MISS U', '#f2dcf5', 1], ['wait', 'WAIT', '#cdd6ff', 0], ['busy', 'BUSY', '#ffe2c7', 1]
+  ].map(([id, text, color, round]) => ({ id, text, color, round }));
+  const builtinById = Object.fromEntries(BUILTIN.map((s) => [s.id, s]));
 
   const views = ['v-login', 'v-list', 'v-chat'];
   const show = (id) => views.forEach((v) => { $(v).hidden = v !== id; });
@@ -25,10 +37,54 @@
     if (d.toDateString() === y.toDateString()) return 'Yesterday';
     return d.toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
   };
-  const fmtList = (iso) => {
-    const d = new Date(iso);
-    return d.toDateString() === new Date().toDateString() ? fmtTime(iso) : fmtDay(iso);
-  };
+  const fmtList = (iso) => (new Date(iso).toDateString() === new Date().toDateString() ? fmtTime(iso) : fmtDay(iso));
+  const preview = (m) => (m.kind === 'image' ? 'Photo' : m.kind === 'sticker' ? 'Sticker' : m.body);
+  const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2));
+  let toastTimer;
+  function toast(text) {
+    const t = $('toast'); t.textContent = text; t.hidden = false;
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 3500);
+  }
+
+  // ---------- signed urls (media bucket is private) ----------
+  const urlCache = new Map();
+  const fresh = (c) => c && c.exp > Date.now();
+  async function getUrl(path) {
+    const c = urlCache.get(path);
+    if (fresh(c)) return c.url;
+    const { data, error } = await sb.storage.from(BUCKET).createSignedUrl(path, 3600);
+    if (error || !data) return null;
+    urlCache.set(path, { url: data.signedUrl, exp: Date.now() + 55 * 60 * 1000 });
+    return data.signedUrl;
+  }
+  async function warmUrls(paths) {
+    const need = [...new Set(paths)].filter((p) => p && !fresh(urlCache.get(p)));
+    if (!need.length) return;
+    const { data } = await sb.storage.from(BUCKET).createSignedUrls(need, 3600);
+    (data || []).forEach((d) => { if (d.signedUrl && d.path) urlCache.set(d.path, { url: d.signedUrl, exp: Date.now() + 55 * 60 * 1000 }); });
+  }
+
+  // ---------- image helpers ----------
+  async function shrink(file, max, type, quality) {
+    let bmp;
+    try { bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
+    catch (_e) {
+      bmp = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = URL.createObjectURL(file); });
+    }
+    const w0 = bmp.width || bmp.naturalWidth, h0 = bmp.height || bmp.naturalHeight;
+    const s = Math.min(1, max / Math.max(w0, h0));
+    const w = Math.max(1, Math.round(w0 * s)), h = Math.max(1, Math.round(h0 * s));
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const x = c.getContext('2d');
+    if (type === 'image/jpeg') { x.fillStyle = '#ffffff'; x.fillRect(0, 0, w, h); }
+    x.drawImage(bmp, 0, 0, w, h);
+    const blob = await new Promise((r) => c.toBlob(r, type, quality));
+    if (!blob) throw new Error('encode failed');
+    return blob;
+  }
+  function openViewer(src) { if (!src) return; $('viewer-img').src = src; $('viewer').hidden = false; }
+  $('viewer').addEventListener('click', () => { $('viewer').hidden = true; $('viewer-img').removeAttribute('src'); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { $('viewer').hidden = true; $('stk-modal').hidden = true; } });
 
   // ---------- auth ----------
   $('login-form').addEventListener('submit', async (e) => {
@@ -53,9 +109,10 @@
     show('v-list');
   }
   function onSignedOut() {
-    me = null; current = null;
+    me = null; current = null; urlCache.clear();
     if (channel) { sb.removeChannel(channel); channel = null; }
     $('password').value = '';
+    $('stk-modal').hidden = true; $('viewer').hidden = true;
     show('v-login');
   }
 
@@ -72,7 +129,7 @@
     const byId = Object.fromEntries((profs || []).map((p) => [p.id, p]));
     const rows = await Promise.all(convs.map(async (c) => {
       const other = byId[c.user_a === me.id ? c.user_b : c.user_a];
-      const { data: last } = await sb.from('messages').select('body, created_at, sender_id').eq('conversation_id', c.id).order('id', { ascending: false }).limit(1);
+      const { data: last } = await sb.from('messages').select('body, kind, created_at, sender_id').eq('conversation_id', c.id).order('id', { ascending: false }).limit(1);
       return { c, other, last: last && last[0] };
     }));
     rows.sort((a, b) => new Date(b.last ? b.last.created_at : 0) - new Date(a.last ? a.last.created_at : 0));
@@ -87,7 +144,7 @@
       const time = document.createElement('span'); time.className = 'time'; time.textContent = r.last ? fmtList(r.last.created_at) : '';
       top.append(name, time);
       const lastEl = document.createElement('div'); lastEl.className = 'last';
-      lastEl.textContent = r.last ? (r.last.sender_id === me.id ? 'You: ' : '') + r.last.body : 'Say hi';
+      lastEl.textContent = r.last ? (r.last.sender_id === me.id ? 'You: ' : '') + preview(r.last) : 'Say hi';
       body.append(top, lastEl);
       btn.append(av, body);
       btn.addEventListener('click', () => openChat(r.c.id, r.other));
@@ -118,17 +175,42 @@
     const d = document.createElement('div'); d.className = 'day'; d.textContent = label;
     $('msgs').append(d);
   }
+  const toBottom = () => { $('msgs').scrollTop = $('msgs').scrollHeight; };
+  function stickerTile(s) {
+    const t = document.createElement('div');
+    t.className = 'stk-tile' + (s.round ? ' round' : '');
+    t.style.background = s.color; t.textContent = s.text;
+    return t;
+  }
+  function mediaImg(m) {
+    const img = document.createElement('img');
+    img.alt = m.kind === 'sticker' ? 'Sticker' : 'Photo';
+    img.addEventListener('load', () => {
+      const box = $('msgs');
+      if (box.scrollHeight - box.scrollTop - box.clientHeight < 500) toBottom();
+    });
+    if (m._localUrl) img.src = m._localUrl;
+    else getUrl(m.media_path).then((u) => { if (u) img.src = u; else img.alt = 'Could not load'; });
+    if (m.kind === 'image') img.addEventListener('click', () => openViewer(img.currentSrc || img.src));
+    return img;
+  }
   function addMsg(m, pending) {
     if (!pending && shownIds.has(m.id)) return;
     if (!pending) shownIds.add(m.id);
     addDay(m.created_at);
     const el = document.createElement('div');
-    el.className = 'msg ' + (m.sender_id === me.id ? 'me' : 'them') + (pending ? ' pending' : '');
-    el.textContent = m.body;                       // textContent only: message text is never parsed as HTML
+    const kind = m.kind || 'text';
+    el.className = 'msg ' + (m.sender_id === me.id ? 'me' : 'them') + (pending ? ' pending' : '') + (kind === 'image' ? ' media' : '') + (kind === 'sticker' ? ' sticker' : '');
+    if (kind === 'text') el.textContent = m.body;                       // textContent only: never parsed as HTML
+    else if (kind === 'image') { el.append(mediaImg(m)); if (m.body) { const c = document.createElement('div'); c.textContent = m.body; c.style.padding = '6px 8px 0'; el.append(c); } }
+    else if (kind === 'sticker') {
+      const b = m.body && m.body.startsWith('builtin:') ? builtinById[m.body.slice(8)] : null;
+      el.append(b ? stickerTile(b) : mediaImg(m));
+    }
     const t = document.createElement('time'); t.textContent = fmtTime(m.created_at);
     el.append(t);
     $('msgs').append(el);
-    $('msgs').scrollTop = $('msgs').scrollHeight;
+    toBottom();
     return el;
   }
 
@@ -144,10 +226,12 @@
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages', filter: 'conversation_id=eq.' + id },
         (p) => { if (current && current.id === id) { removePending(p.new); addMsg(p.new); } })
       .subscribe();
-    const { data } = await sb.from('messages').select('id, sender_id, body, created_at').eq('conversation_id', id).order('id', { ascending: false }).limit(100);
+    const { data } = await sb.from('messages').select(COLS).eq('conversation_id', id).order('id', { ascending: false }).limit(100);
     if (!current || current.id !== id) return;
-    (data || []).reverse().forEach((m) => addMsg(m));
-    $('msg-input').focus();
+    const list = (data || []).reverse();
+    await warmUrls(list.filter((m) => m.media_path).map((m) => m.media_path));
+    if (!current || current.id !== id) return;
+    list.forEach((m) => addMsg(m));
   }
   function removePending(m) {
     if (m.sender_id !== me.id) return;
@@ -155,16 +239,111 @@
     if (p) p.remove();
   }
 
-  $('send-form').addEventListener('submit', async (e) => {
+  // Send one message. `before` (optional) runs first, e.g. a photo upload; it returns an error or null.
+  async function sendRow(row, tempExtra, before) {
+    if (!current) return false;
+    const conv = current.id;
+    const temp = addMsg({ id: 'tmp', sender_id: me.id, created_at: new Date().toISOString(), body: null, media_path: null, ...row, ...(tempExtra || {}) }, true);
+    const fail = (msg) => { if (temp) temp.append(' (not sent)'); if (msg) toast(msg); return false; };
+    if (before) { const err = await before(); if (err) return fail('Upload failed. Check your connection.'); }
+    const { data, error } = await sb.from('messages').insert({ conversation_id: conv, ...row }).select(COLS).single();
+    if (error) return fail();
+    if (temp) temp.remove();
+    if (current && current.id === conv) addMsg(data);
+    return true;
+  }
+
+  $('send-form').addEventListener('submit', (e) => {
     e.preventDefault();
     const body = $('msg-input').value.trim();
     if (!body || !current) return;
     $('msg-input').value = '';
-    const temp = addMsg({ id: 'tmp', sender_id: me.id, body, created_at: new Date().toISOString() }, true);
-    const { data, error } = await sb.from('messages').insert({ conversation_id: current.id, body }).select('id, sender_id, body, created_at').single();
-    if (error) { if (temp) { temp.classList.add('pending'); temp.append(' (not sent)'); } return; }
-    if (temp) temp.remove();
-    addMsg(data);
+    sendRow({ kind: 'text', body });
+  });
+
+  // ---------- photos ----------
+  $('btn-photo').addEventListener('click', () => $('photo-input').click());
+  $('photo-input').addEventListener('change', async (e) => {
+    const f = e.target.files[0]; e.target.value = '';
+    if (!f || !current) return;
+    if (!f.type.startsWith('image/')) { toast('Choose a photo.'); return; }
+    if (f.size > 40 * 1024 * 1024) { toast('That photo is too big.'); return; }
+    let blob;
+    try { blob = await shrink(f, 1280, 'image/jpeg', 0.8); } catch (_e) { toast('Could not read this photo.'); return; }
+    const path = current.id + '/' + uuid() + '.jpg';
+    const local = URL.createObjectURL(blob);
+    await sendRow({ kind: 'image', media_path: path }, { _localUrl: local }, async () => {
+      const { error } = await sb.storage.from(BUCKET).upload(path, blob, { contentType: 'image/jpeg', cacheControl: '3600' });
+      return error;
+    });
+    setTimeout(() => URL.revokeObjectURL(local), 60000);
+  });
+
+  // ---------- stickers ----------
+  let stkTab = 'builtin', stkEdit = false;
+  function setTab(t) {
+    stkTab = t; stkEdit = false;
+    $('tab-builtin').classList.toggle('on', t === 'builtin');
+    $('tab-mine').classList.toggle('on', t === 'mine');
+    $('tab-builtin').setAttribute('aria-selected', t === 'builtin');
+    $('tab-mine').setAttribute('aria-selected', t === 'mine');
+    renderStickers();
+  }
+  async function renderStickers() {
+    const grid = $('stk-grid');
+    grid.replaceChildren();
+    $('stk-actions').hidden = stkTab !== 'mine';
+    $('stk-empty').hidden = true;
+    $('stk-edit').textContent = stkEdit ? 'Done' : 'Edit';
+    if (stkTab === 'builtin') {
+      for (const s of BUILTIN) {
+        const b = document.createElement('button'); b.type = 'button'; b.className = 'stk-btn'; b.setAttribute('aria-label', 'Send sticker ' + s.text);
+        b.append(stickerTile(s));
+        b.addEventListener('click', () => sendSticker({ body: 'builtin:' + s.id }));
+        grid.append(b);
+      }
+      return;
+    }
+    const folder = 'stickers/' + me.id;
+    const { data } = await sb.storage.from(BUCKET).list(folder, { limit: 100, sortBy: { column: 'created_at', order: 'desc' } });
+    if (stkTab !== 'mine') return;
+    const paths = (data || []).filter((f) => f.id && f.name).map((f) => folder + '/' + f.name);
+    await warmUrls(paths);
+    $('stk-empty').hidden = paths.length > 0;
+    for (const p of paths) {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'stk-btn';
+      b.setAttribute('aria-label', stkEdit ? 'Delete sticker' : 'Send sticker');
+      const img = document.createElement('img'); img.alt = ''; getUrl(p).then((u) => { if (u) img.src = u; });
+      b.append(img);
+      if (stkEdit) { const d = document.createElement('span'); d.className = 'del'; d.textContent = '×'; b.append(d); }
+      b.addEventListener('click', async () => {
+        if (!stkEdit) { sendSticker({ media_path: p }); return; }
+        const { error } = await sb.storage.from(BUCKET).remove([p]);
+        if (error) toast('Could not delete.'); else renderStickers();
+      });
+      grid.append(b);
+    }
+  }
+  function sendSticker(part) {
+    $('stk-modal').hidden = true;
+    sendRow({ kind: 'sticker', body: part.body || null, media_path: part.media_path || null });
+  }
+  $('btn-sticker').addEventListener('click', () => { $('stk-modal').hidden = false; setTab(stkTab); });
+  $('stk-close').addEventListener('click', () => { $('stk-modal').hidden = true; });
+  $('tab-builtin').addEventListener('click', () => setTab('builtin'));
+  $('tab-mine').addEventListener('click', () => setTab('mine'));
+  $('stk-edit').addEventListener('click', () => { stkEdit = !stkEdit; renderStickers(); });
+  $('stk-add').addEventListener('click', () => $('sticker-input').click());
+  $('sticker-input').addEventListener('change', async (e) => {
+    const f = e.target.files[0]; e.target.value = '';
+    if (!f) return;
+    if (!f.type.startsWith('image/')) { toast('Choose a picture.'); return; }
+    let blob;
+    try { blob = await shrink(f, 256, 'image/webp', 0.9); } catch (_e) { toast('Could not read this picture.'); return; }
+    const ext = blob.type === 'image/png' ? 'png' : 'webp';
+    const { error } = await sb.storage.from(BUCKET).upload('stickers/' + me.id + '/' + uuid() + '.' + ext, blob, { contentType: blob.type, cacheControl: '3600' });
+    if (error) { toast('Could not add sticker.'); return; }
+    stkEdit = false; renderStickers();
   });
 
   $('btn-back').addEventListener('click', async () => {

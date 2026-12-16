@@ -47,9 +47,17 @@
     </header>
     <div id="msgs" class="msgs" aria-live="polite"></div>
     <form id="send-form" class="composer">
+      <button type="button" id="btn-photo" class="icon-btn flat" aria-label="Send photo">
+        <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="9" cy="11" r="2"/><path d="M21 16l-5-5-8 8"/></svg>
+      </button>
       <input id="msg-input" autocomplete="off" placeholder="Message" aria-label="Message" maxlength="4000">
+      <button type="button" id="btn-sticker" class="icon-btn flat" aria-label="Stickers">
+        <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 0-8 8h1a7 7 0 0 0 7-7z"/><path d="M20 13c-4 0-7 3-7 7"/><path d="M9 10h.01M15 10h.01M8.5 14c1.5 1.5 3.5 1.5 5 0"/></svg>
+      </button>
       <button class="send" type="submit" aria-label="Send">&#10148;</button>
     </form>
+    <input id="photo-input" type="file" accept="image/*" hidden>
+    <input id="sticker-input" type="file" accept="image/*" hidden>
   </section>
 
   <div id="modal" class="modal" hidden>
@@ -64,6 +72,31 @@
       </div>
     </form>
   </div>
+
+  <div id="stk-modal" class="modal" hidden>
+    <div class="sheet stk">
+      <div class="stk-head">
+        <div class="tabs" role="tablist">
+          <button type="button" id="tab-builtin" class="tab on" role="tab">Built-in</button>
+          <button type="button" id="tab-mine" class="tab" role="tab">Mine</button>
+        </div>
+        <button type="button" id="stk-close" class="link">Close</button>
+      </div>
+      <div id="stk-grid" class="stk-grid"></div>
+      <p id="stk-empty" class="muted center" hidden>No stickers yet. Add a picture as your own sticker.</p>
+      <div id="stk-actions" class="row" hidden>
+        <button type="button" id="stk-add" class="btn ghost">Add sticker</button>
+        <button type="button" id="stk-edit" class="btn ghost">Edit</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="viewer" class="viewer" hidden>
+    <img id="viewer-img" alt="Photo">
+    <button type="button" id="viewer-close" class="icon-btn" aria-label="Close photo">&#215;</button>
+  </div>
+
+  <div id="toast" class="toast" role="status" hidden></div>
 </main>
 <p id="config-warning" class="config-warning" hidden>Open config.js and fill SUPABASE_URL and SUPABASE_ANON_KEY.</p>
 
