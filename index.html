@@ -54,8 +54,18 @@
       <button type="button" id="btn-sticker" class="icon-btn flat" aria-label="Stickers">
         <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 0-8 8h1a7 7 0 0 0 7-7z"/><path d="M20 13c-4 0-7 3-7 7"/><path d="M9 10h.01M15 10h.01M8.5 14c1.5 1.5 3.5 1.5 5 0"/></svg>
       </button>
-      <button class="send" type="submit" aria-label="Send">&#10148;</button>
+      <button class="send" id="btn-send" type="submit" aria-label="Send" hidden>&#10148;</button>
+      <button class="send" id="btn-mic" type="button" aria-label="Record voice note">
+        <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+      </button>
     </form>
+    <div id="rec-bar" class="composer rec" hidden>
+      <button type="button" id="rec-cancel" class="icon-btn flat" aria-label="Cancel recording">&#215;</button>
+      <span class="rec-dot" aria-hidden="true"></span>
+      <span id="rec-time" class="rec-time">0:00</span>
+      <span class="muted rec-hint">Recording</span>
+      <button type="button" id="rec-send" class="send" aria-label="Send voice note">&#10148;</button>
+    </div>
     <input id="photo-input" type="file" accept="image/*" hidden>
     <input id="sticker-input" type="file" accept="image/*" hidden>
   </section>

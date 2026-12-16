@@ -30,3 +30,11 @@ Give each friend their email and password. To start a chat, tap + and type their
 3. Wait 1-2 minutes, open the site, Ctrl+Shift+R (phone: close and reopen the app).
 
 What you get: photo button (auto-shrunk to about 1280 px before upload, so the free 1 GB lasts long), sticker button with 16 built-in stickers and "Mine" for your own picture stickers. Photos are in a private bucket, only the two people in that chat can open them.
+
+## Phase 3 update: voice notes
+
+1. Supabase SQL Editor: run `sql/phase2.sql` first (if not done yet), then `sql/phase3.sql`. Run each file only once.
+2. Replace `index.html`, `style.css`, `app.js`, `sw.js` in the GitHub repo and add the `sql` files. Do not touch `config.js`.
+3. Open the site, Ctrl+Shift+R. On the phone the browser will ask for microphone permission the first time.
+
+How it works: when the message box is empty the gold button is a mic. Tap it to record (up to 3 minutes), tap the arrow to send, or x to cancel. Voice notes are about 0.25 MB per minute, stored in the same private bucket as photos.

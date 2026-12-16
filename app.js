@@ -8,7 +8,7 @@
   }
   const sb = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
   const BUCKET = 'chat-media';
-  const COLS = 'id, sender_id, body, kind, media_path, created_at';
+  const COLS = 'id, sender_id, body, kind, media_path, duration_ms, created_at';
 
   let me = null;            // { id, username, display_name }
   let current = null;       // { id, other }
@@ -38,7 +38,8 @@
     return d.toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
   };
   const fmtList = (iso) => (new Date(iso).toDateString() === new Date().toDateString() ? fmtTime(iso) : fmtDay(iso));
-  const preview = (m) => (m.kind === 'image' ? 'Photo' : m.kind === 'sticker' ? 'Sticker' : m.body);
+  const preview = (m) => (m.kind === 'image' ? 'Photo' : m.kind === 'sticker' ? 'Sticker' : m.kind === 'voice' ? 'Voice note' : m.body);
+  const fmtDur = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
   const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2));
   let toastTimer;
   function toast(text) {
@@ -109,6 +110,7 @@
     show('v-list');
   }
   function onSignedOut() {
+    stopRec(false);
     me = null; current = null; urlCache.clear();
     if (channel) { sb.removeChannel(channel); channel = null; }
     $('password').value = '';
@@ -194,14 +196,43 @@
     if (m.kind === 'image') img.addEventListener('click', () => openViewer(img.currentSrc || img.src));
     return img;
   }
+  let playing = null;       // only one voice note plays at a time
+  function voicePlayer(m) {
+    const wrap = document.createElement('div'); wrap.className = 'vp';
+    const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'vp-btn';
+    btn.setAttribute('aria-label', 'Play voice note'); btn.textContent = '▶';
+    const bar = document.createElement('div'); bar.className = 'vp-bar';
+    const fill = document.createElement('div'); fill.className = 'vp-fill'; bar.append(fill);
+    const dur = document.createElement('span'); dur.className = 'vp-dur'; dur.textContent = fmtDur(m.duration_ms || 0);
+    let audio = null;
+    const total = Math.max(1, m.duration_ms || 1);
+    const reset = () => { fill.style.width = '0'; dur.textContent = fmtDur(total); btn.textContent = '▶'; btn.setAttribute('aria-label', 'Play voice note'); };
+    btn.addEventListener('click', async () => {
+      if (audio && !audio.paused) { audio.pause(); return; }
+      if (!audio) {
+        const url = m._localUrl || await getUrl(m.media_path);
+        if (!url) { toast('Could not load voice note.'); return; }
+        audio = new Audio(url);
+        // recorded files often report no duration, so progress uses the duration we stored
+        audio.addEventListener('timeupdate', () => { fill.style.width = Math.min(100, audio.currentTime * 100000 / total) + '%'; dur.textContent = fmtDur(audio.currentTime * 1000); });
+        audio.addEventListener('play', () => { if (playing && playing !== audio) playing.pause(); playing = audio; btn.textContent = '❚❚'; btn.setAttribute('aria-label', 'Pause voice note'); });
+        audio.addEventListener('pause', () => { btn.textContent = '▶'; btn.setAttribute('aria-label', 'Play voice note'); });
+        audio.addEventListener('ended', reset);
+      }
+      audio.play().catch(() => toast('Could not play this voice note.'));
+    });
+    wrap.append(btn, bar, dur);
+    return wrap;
+  }
   function addMsg(m, pending) {
     if (!pending && shownIds.has(m.id)) return;
     if (!pending) shownIds.add(m.id);
     addDay(m.created_at);
     const el = document.createElement('div');
     const kind = m.kind || 'text';
-    el.className = 'msg ' + (m.sender_id === me.id ? 'me' : 'them') + (pending ? ' pending' : '') + (kind === 'image' ? ' media' : '') + (kind === 'sticker' ? ' sticker' : '');
-    if (kind === 'text') el.textContent = m.body;                       // textContent only: never parsed as HTML
+    el.className = 'msg ' + (m.sender_id === me.id ? 'me' : 'them') + (pending ? ' pending' : '') + (kind === 'image' ? ' media' : '') + (kind === 'sticker' ? ' sticker' : '') + (kind === 'voice' ? ' voice' : '');
+    if (kind === 'voice') el.append(voicePlayer(m));
+    else if (kind === 'text') el.textContent = m.body;                       // textContent only: never parsed as HTML
     else if (kind === 'image') { el.append(mediaImg(m)); if (m.body) { const c = document.createElement('div'); c.textContent = m.body; c.style.padding = '6px 8px 0'; el.append(c); } }
     else if (kind === 'sticker') {
       const b = m.body && m.body.startsWith('builtin:') ? builtinById[m.body.slice(8)] : null;
@@ -220,6 +251,7 @@
     $('msgs').replaceChildren();
     $('chat-title').textContent = other.display_name;
     $('chat-avatar').textContent = initials(other.display_name);
+    $('msg-input').value = ''; syncComposer();
     show('v-chat');
     if (channel) { sb.removeChannel(channel); channel = null; }
     channel = sb.channel('chat-' + id)
@@ -258,8 +290,70 @@
     const body = $('msg-input').value.trim();
     if (!body || !current) return;
     $('msg-input').value = '';
+    syncComposer();
     sendRow({ kind: 'text', body });
   });
+  function syncComposer() {
+    const has = $('msg-input').value.trim().length > 0;
+    $('btn-send').hidden = !has; $('btn-mic').hidden = has;
+  }
+  $('msg-input').addEventListener('input', syncComposer);
+
+  // ---------- voice notes ----------
+  const MAX_REC_MS = 180000;
+  let rec = null;
+  function pickMime() {
+    if (!window.MediaRecorder) return '';
+    return ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'].find((t) => MediaRecorder.isTypeSupported(t)) || '';
+  }
+  async function startRec() {
+    if (rec) return;
+    if (!navigator.mediaDevices || !window.MediaRecorder) { toast('Voice notes are not supported in this browser.'); return; }
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+    catch (_e) { toast('Allow the microphone to send voice notes.'); return; }
+    const mime = pickMime();
+    const mr = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 32000 } : { audioBitsPerSecond: 32000 });
+    const r = { mr, stream, chunks: [], start: Date.now(), cancelled: false, mime: mr.mimeType || mime || 'audio/webm', timer: null };
+    mr.ondataavailable = (e) => { if (e.data && e.data.size) r.chunks.push(e.data); };
+    mr.onstop = () => finishRec(r);
+    rec = r;
+    mr.start();
+    $('send-form').hidden = true; $('rec-bar').hidden = false; $('rec-time').textContent = '0:00';
+    r.timer = setInterval(() => {
+      const ms = Date.now() - r.start;
+      $('rec-time').textContent = fmtDur(ms);
+      if (ms >= MAX_REC_MS) stopRec(true);
+    }, 250);
+  }
+  function stopRec(send) {
+    const r = rec;
+    if (!r) return;
+    rec = null;
+    r.cancelled = !send;
+    clearInterval(r.timer);
+    $('rec-bar').hidden = true; $('send-form').hidden = false;
+    if (r.mr.state !== 'inactive') r.mr.stop();
+    r.stream.getTracks().forEach((t) => t.stop());
+  }
+  async function finishRec(r) {
+    if (r.cancelled || !current) return;
+    const ms = Date.now() - r.start;
+    if (ms < 700) { toast('Hold on a little longer to record.'); return; }
+    const type = (r.mime || 'audio/webm').split(';')[0];
+    const blob = new Blob(r.chunks, { type });
+    const ext = type.includes('mp4') ? 'm4a' : type.includes('ogg') ? 'ogg' : 'webm';
+    const path = current.id + '/' + uuid() + '.' + ext;
+    const local = URL.createObjectURL(blob);
+    await sendRow({ kind: 'voice', media_path: path, duration_ms: Math.min(ms, MAX_REC_MS) }, { _localUrl: local }, async () => {
+      const { error } = await sb.storage.from(BUCKET).upload(path, blob, { contentType: type, cacheControl: '3600' });
+      return error;
+    });
+    setTimeout(() => URL.revokeObjectURL(local), 60000);
+  }
+  $('btn-mic').addEventListener('click', startRec);
+  $('rec-send').addEventListener('click', () => stopRec(true));
+  $('rec-cancel').addEventListener('click', () => stopRec(false));
 
   // ---------- photos ----------
   $('btn-photo').addEventListener('click', () => $('photo-input').click());
@@ -347,6 +441,8 @@
   });
 
   $('btn-back').addEventListener('click', async () => {
+    stopRec(false);
+    if (playing) playing.pause();
     current = null;
     if (channel) { sb.removeChannel(channel); channel = null; }
     await loadList();
