@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0b0c">
+<title>Nanban</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="app">
+
+  <section id="v-login" class="view" hidden>
+    <div class="login-card">
+      <div class="logo">N</div>
+      <h1>Nanban</h1>
+      <p class="muted">Invite-only. Login with the account you were given.</p>
+      <form id="login-form">
+        <label for="email">Email</label>
+        <input id="email" type="email" autocomplete="username" required>
+        <label for="password">Password</label>
+        <input id="password" type="password" autocomplete="current-password" required>
+        <p id="login-error" class="error" role="alert"></p>
+        <button class="btn" type="submit">Login</button>
+      </form>
+    </div>
+  </section>
+
+  <section id="v-list" class="view" hidden>
+    <header class="bar">
+      <h1>Nanban</h1>
+      <button id="btn-new" class="icon-btn" aria-label="New chat">+</button>
+    </header>
+    <div id="chat-list" class="list"></div>
+    <p id="list-empty" class="muted center" hidden>No chats yet. Tap + to start one.</p>
+    <footer class="foot"><span id="me-name" class="muted"></span><button id="btn-logout" class="link">Logout</button></footer>
+  </section>
+
+  <section id="v-chat" class="view" hidden>
+    <header class="bar">
+      <button id="btn-back" class="icon-btn" aria-label="Back">&#8249;</button>
+      <div class="avatar" id="chat-avatar"></div>
+      <h2 id="chat-title"></h2>
+    </header>
+    <div id="msgs" class="msgs" aria-live="polite"></div>
+    <form id="send-form" class="composer">
+      <input id="msg-input" autocomplete="off" placeholder="Message" aria-label="Message" maxlength="4000">
+      <button class="send" type="submit" aria-label="Send">&#10148;</button>
+    </form>
+  </section>
+
+  <div id="modal" class="modal" hidden>
+    <form id="new-form" class="sheet">
+      <h2>New chat</h2>
+      <label for="new-username">Friend's username</label>
+      <input id="new-username" autocomplete="off" autocapitalize="none" required>
+      <p id="new-error" class="error" role="alert"></p>
+      <div class="row">
+        <button type="button" id="new-cancel" class="btn ghost">Cancel</button>
+        <button type="submit" class="btn">Start</button>
+      </div>
+    </form>
+  </div>
+</main>
+<p id="config-warning" class="config-warning" hidden>Open config.js and fill SUPABASE_URL and SUPABASE_ANON_KEY.</p>
+
+<script src="config.js"></script>
+<script src="vendor/supabase.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

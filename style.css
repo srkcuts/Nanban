@@ -1,0 +1,57 @@
+:root{
+  --bg:#0b0b0c; --surface:#16161a; --surface2:#222228; --line:#2c2c33;
+  --gold:#d4af37; --gold-soft:#f0d77a; --gold-deep:#a8872a;
+  --text:#f4f1e8; --muted:#a09a8a; --danger:#ff8a80;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;font-size:16px}
+#app{height:100dvh;max-width:560px;margin:0 auto;position:relative;display:flex;flex-direction:column}
+.view{flex:1;min-height:0;display:flex;flex-direction:column}
+[hidden]{display:none!important}
+h1,h2{margin:0}
+h1{font-size:26px;color:var(--gold);letter-spacing:.5px}
+h2{font-size:17px}
+.muted{color:var(--muted)}
+.center{text-align:center;padding:24px}
+.error{color:var(--danger);min-height:20px;margin:8px 0;font-size:14px}
+button{font:inherit;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:2px solid var(--gold-soft);outline-offset:2px}
+
+.login-card{margin:auto;width:100%;padding:32px 24px;display:flex;flex-direction:column}
+.logo{width:72px;height:72px;border-radius:20px;background:var(--gold);color:var(--bg);font-size:40px;font-weight:700;display:flex;align-items:center;justify-content:center;margin-bottom:16px}
+label{display:block;font-size:13px;color:var(--muted);margin:16px 0 6px}
+input{width:100%;height:48px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--text);padding:0 14px;font:inherit}
+.btn{height:48px;padding:0 20px;border:0;border-radius:12px;background:var(--gold);color:var(--bg);font-weight:600;width:100%}
+.btn:active{background:var(--gold-deep)}
+.btn.ghost{background:var(--surface2);color:var(--text)}
+.link{background:none;border:0;color:var(--gold);padding:12px}
+
+.bar{display:flex;align-items:center;gap:10px;padding:max(14px,env(safe-area-inset-top)) 12px 12px;border-bottom:1px solid var(--line);background:var(--bg)}
+.bar h1,.bar h2{flex:1}
+.icon-btn{width:44px;height:44px;border-radius:22px;border:0;background:var(--surface2);color:var(--gold);font-size:26px;line-height:1}
+.list{flex:1;overflow-y:auto}
+.item{display:flex;align-items:center;gap:14px;width:100%;padding:12px 16px;background:none;border:0;border-bottom:1px solid var(--line);color:var(--text);text-align:left;min-height:68px}
+.item:active{background:var(--surface)}
+.avatar{width:46px;height:46px;flex-shrink:0;border-radius:50%;background:var(--surface2);border:1px solid var(--gold-deep);color:var(--gold);font-weight:600;display:flex;align-items:center;justify-content:center}
+.item .body{flex:1;min-width:0}
+.item .top{display:flex;justify-content:space-between;gap:8px}
+.item .name{font-weight:600}
+.item .time{font-size:12px;color:var(--muted)}
+.item .last{font-size:14px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+.foot{display:flex;justify-content:space-between;align-items:center;padding:4px 16px max(8px,env(safe-area-inset-bottom));border-top:1px solid var(--line)}
+
+.msgs{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:6px}
+.msg{max-width:78%;padding:9px 13px;border-radius:18px;line-height:1.35;word-wrap:break-word;overflow-wrap:anywhere;white-space:pre-wrap}
+.msg.them{align-self:flex-start;background:var(--surface2);border-bottom-left-radius:6px}
+.msg.me{align-self:flex-end;background:var(--gold);color:var(--bg);border-bottom-right-radius:6px}
+.msg time{display:block;font-size:11px;opacity:.65;margin-top:3px;text-align:right}
+.msg.pending{opacity:.6}
+.day{align-self:center;font-size:12px;color:var(--muted);margin:10px 0 4px}
+.composer{display:flex;gap:8px;padding:10px 12px max(12px,env(safe-area-inset-bottom));border-top:1px solid var(--line);background:var(--bg)}
+.composer input{border-radius:24px}
+.send{width:48px;height:48px;flex-shrink:0;border:0;border-radius:50%;background:var(--gold);color:var(--bg);font-size:20px}
+
+.modal{position:absolute;inset:0;background:rgba(0,0,0,.7);display:flex;align-items:flex-end}
+.sheet{width:100%;background:var(--surface);border-radius:20px 20px 0 0;padding:20px 20px max(20px,env(safe-area-inset-bottom));border-top:1px solid var(--gold-deep)}
+.row{display:flex;gap:10px}
+.config-warning{position:fixed;inset:auto 0 0 0;background:var(--gold);color:var(--bg);padding:12px;text-align:center;margin:0}
