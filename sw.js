@@ -1,4 +1,4 @@
-const CACHE = 'nanban-v3';
+const CACHE = 'nanban-v4';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'config.js', 'vendor/supabase.js', 'manifest.webmanifest', 'icons/icon-192.png'];
 
 self.addEventListener('install', (e) => {
@@ -18,4 +18,36 @@ self.addEventListener('fetch', (e) => {
       return res;
     }).catch(() => caches.match(e.request).then((r) => r || caches.match('index.html')))
   );
+});
+
+// Push notifications: shown only when the app is not open and focused.
+self.addEventListener('push', (e) => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch (_err) { d = { body: e.data ? e.data.text() : '' }; }
+  e.waitUntil((async () => {
+    const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    if (wins.some((c) => c.visibilityState === 'visible' && c.focused)) return;
+    await self.registration.showNotification(d.title || 'Nanban', {
+      body: d.body || '',
+      icon: 'icons/icon-192.png',
+      badge: 'icons/icon-192.png',
+      tag: d.conversation_id || 'nanban',
+      renotify: true,
+      data: { conversation_id: d.conversation_id || null }
+    });
+  })());
+});
+
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const id = e.notification.data && e.notification.data.conversation_id;
+  e.waitUntil((async () => {
+    const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    if (wins.length) {
+      try { await wins[0].focus(); } catch (_err) { /* some browsers refuse; still pass the chat id on */ }
+      if (id) wins[0].postMessage({ type: 'open-chat', id });
+      return;
+    }
+    await self.clients.openWindow(id ? './?chat=' + encodeURIComponent(id) : './');
+  })());
 });

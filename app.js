@@ -8,6 +8,7 @@
   }
   const sb = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
   const BUCKET = 'chat-media';
+  const VAPID_PUBLIC_KEY = 'BJhDKtTdUh3_108_AasB-Yi6nDGpsoSseqykaTSTzlaJqY-x9wCLLhR-39p7VBSVAaqkFJ6em_4yuSFEaW9zIhI';  // public by design; the private half lives only in the Supabase edge function
   const COLS = 'id, sender_id, body, kind, media_path, duration_ms, created_at';
 
   let me = null;            // { id, username, display_name }
@@ -94,29 +95,118 @@
     const { error } = await sb.auth.signInWithPassword({ email: $('email').value.trim(), password: $('password').value });
     if (error) $('login-error').textContent = 'Login failed. Check email and password.';
   });
-  $('btn-logout').addEventListener('click', () => sb.auth.signOut());
+  $('btn-logout').addEventListener('click', async () => {
+    // stop alerts for this account on this device (they come back on next login)
+    try { const sub = await currentSub(); if (sub) await sb.rpc('delete_push_subscription', { p_endpoint: sub.endpoint }); } catch (_e) { /* ignore */ }
+    sb.auth.signOut();
+  });
 
   sb.auth.onAuthStateChange((_evt, session) => {
     // Never await Supabase calls directly inside this callback.
     setTimeout(() => (session ? onSignedIn(session.user) : onSignedOut()), 0);
   });
 
+  let signingIn = null;
   async function onSignedIn(user) {
+    // Supabase reports "signed in" again on every return to the app; don't jump back to the list then.
+    if (me && me.id === user.id) { catchUp(); return; }
+    if (signingIn === user.id) return;
+    signingIn = user.id;
     const { data, error } = await sb.from('profiles').select('id, username, display_name').eq('id', user.id).single();
+    signingIn = null;
     if (error || !data) { $('login-error').textContent = 'No profile for this account.'; await sb.auth.signOut(); return; }
     me = data;
     $('me-name').textContent = '@' + me.username;
     await loadList();
     show('v-list');
+    startInbox();
+    refreshNotifBtn();
+    if (pendingChat) { const id = pendingChat; pendingChat = null; openChatById(id); }
+  }
+  // Fetch whatever arrived while the app was in the background.
+  async function catchUp() {
+    if (!current) { if (!$('v-list').hidden) loadList(); return; }
+    const id = current.id;
+    const { data } = await sb.from('messages').select(COLS).eq('conversation_id', id).order('id', { ascending: false }).limit(100);
+    if (current && current.id === id) (data || []).reverse().forEach((m) => addMsg(m));
   }
   function onSignedOut() {
     stopRec(false);
     me = null; current = null; urlCache.clear();
     if (channel) { sb.removeChannel(channel); channel = null; }
+    if (inbox) { sb.removeChannel(inbox); inbox = null; }
     $('password').value = '';
     $('stk-modal').hidden = true; $('viewer').hidden = true;
     show('v-login');
   }
+
+  // ---------- live inbox + notifications ----------
+  let inbox = null;
+  let pendingChat = new URLSearchParams(location.search).get('chat');
+  if (pendingChat) history.replaceState(null, '', location.pathname);
+  function startInbox() {
+    if (inbox) sb.removeChannel(inbox);
+    // Row level security means this only delivers messages from my own chats.
+    inbox = sb.channel('inbox')
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, (p) => {
+        const m = p.new;
+        if (!me || m.sender_id === me.id) return;
+        if (current && current.id === m.conversation_id) return;      // that chat is open and updates itself
+        if (!$('v-list').hidden) loadList(); else toast('New message');
+      })
+      .subscribe();
+  }
+  async function openChatById(id) {
+    if (!me) { pendingChat = id; return; }
+    const { data: c } = await sb.from('conversations').select('id, user_a, user_b').eq('id', id).maybeSingle();
+    if (!c) return;
+    const { data: o } = await sb.from('profiles').select('id, username, display_name').eq('id', c.user_a === me.id ? c.user_b : c.user_a).maybeSingle();
+    if (o) openChat(id, o);
+  }
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener('message', (e) => { if (e.data && e.data.type === 'open-chat') openChatById(e.data.id); });
+  }
+
+  const pushSupported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  const keyBytes = (b64) => { const pad = '='.repeat((4 - (b64.length % 4)) % 4); const raw = atob((b64 + pad).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(raw, (ch) => ch.charCodeAt(0)); };
+  async function currentSub() {
+    if (!pushSupported) return null;
+    try { const reg = await navigator.serviceWorker.ready; return await reg.pushManager.getSubscription(); } catch (_e) { return null; }
+  }
+  async function saveSub(sub) {
+    const j = sub.toJSON();
+    if (!j.endpoint || !j.keys) return false;
+    const { error } = await sb.rpc('save_push_subscription', { p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth });
+    return !error;
+  }
+  async function refreshNotifBtn() {
+    const b = $('btn-notif');
+    b.hidden = false; b.disabled = false; b.dataset.on = '';
+    if (!pushSupported) { b.textContent = 'Notifications need the installed app'; b.disabled = true; return; }
+    if (Notification.permission === 'denied') { b.textContent = 'Notifications blocked'; b.disabled = true; return; }
+    const sub = await currentSub();
+    if (Notification.permission === 'granted' && sub) {
+      b.textContent = 'Notifications on'; b.dataset.on = '1';
+      saveSub(sub);                                   // re-link this device to whoever is signed in now
+    } else b.textContent = 'Enable notifications';
+  }
+  $('btn-notif').addEventListener('click', async () => {
+    if ($('btn-notif').dataset.on) {
+      const sub = await currentSub();
+      if (sub) { await sb.rpc('delete_push_subscription', { p_endpoint: sub.endpoint }); await sub.unsubscribe(); }
+      toast('Notifications off.'); refreshNotifBtn(); return;
+    }
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') { toast('Notifications were not allowed.'); refreshNotifBtn(); return; }
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(VAPID_PUBLIC_KEY) });
+      if (!(await saveSub(sub))) throw new Error('save failed');
+      toast('Notifications on.');
+    } catch (_e) { toast('Could not turn on notifications.'); }
+    refreshNotifBtn();
+  });
 
   // ---------- chat list ----------
   async function loadList() {

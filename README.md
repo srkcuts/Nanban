@@ -38,3 +38,13 @@ What you get: photo button (auto-shrunk to about 1280 px before upload, so the f
 3. Open the site, Ctrl+Shift+R. On the phone the browser will ask for microphone permission the first time.
 
 How it works: when the message box is empty the gold button is a mic. Tap it to record (up to 3 minutes), tap the arrow to send, or x to cancel. Voice notes are about 0.25 MB per minute, stored in the same private bucket as photos.
+
+## Phase 4: push notifications
+
+1. Supabase SQL Editor: run `sql/phase4.sql` once.
+2. Edge Functions: create function `push`, paste `edge-function/push.ts`, deploy, turn **Verify JWT OFF**.
+3. Edge Functions > Secrets: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `WEBHOOK_SECRET`.
+4. SQL: insert `push_url` and `push_secret` into `private_settings`.
+5. Upload changed files to GitHub, hard refresh, tap "Enable notifications".
+
+Never commit the VAPID private key or webhook secret.
