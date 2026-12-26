@@ -75,3 +75,7 @@ Originals of edited and deleted messages stay in the `message_archive` table (Su
 Files are limited to 16 MB. Tap the name at the top of a chat for profile, search, wallpaper and backup.
 Tap your @name below the chat list for your photo, name, about and a backup of all chats.
 A backup is a text copy of the messages; photos, videos and documents stay only in Supabase.
+
+## Redesign: light and dark
+
+Upload `app.js`, `index.html`, `style.css`, `sw.js`, `README.md`. No SQL change. Theme: the menu at the top of the chat list.

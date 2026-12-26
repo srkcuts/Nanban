@@ -112,11 +112,12 @@
     if (me && me.id === user.id) { catchUp(); return; }
     if (signingIn === user.id) return;
     signingIn = user.id;
-    const { data, error } = await sb.from('profiles').select('id, username, display_name').eq('id', user.id).single();
+    const { data, error } = await sb.from('profiles').select('id, username, display_name, avatar_path').eq('id', user.id).single();
     signingIn = null;
     if (error || !data) { $('login-error').textContent = 'No profile for this account.'; await sb.auth.signOut(); return; }
     me = data;
-    $('me-name').textContent = '@' + me.username;
+    setAvatar($('me-name'), me.display_name, me.avatar_path);
+    $('chat-filter').value = '';
     startPresence();
     await sb.rpc('mark_delivered_all');
     await loadList();
@@ -268,8 +269,10 @@
       body.append(top, bottom);
       btn.append(av, body);
       btn.addEventListener('click', () => openChat(r.conversation_id, other));
+      btn.dataset.find = (other.display_name + ' ' + other.username).toLowerCase();
       box.append(btn);
     }
+    filterChats();
   }
 
   // ---------- new chat ----------
@@ -511,7 +514,7 @@
   // Phone back button: close what is on top, then the chat, and only then leave the app.
   function closeOverlays() {
     let closed = false;
-    ['viewer', 'stk-modal', 'modal', 'act-modal', 'pick-modal', 'send-modal', 'info-modal'].forEach((id) => { if (!$(id).hidden) { $(id).hidden = true; closed = true; } });
+    ['viewer', 'stk-modal', 'modal', 'set-modal', 'act-modal', 'pick-modal', 'send-modal', 'info-modal'].forEach((id) => { if (!$(id).hidden) { $(id).hidden = true; closed = true; } });
     return closed;
   }
   window.addEventListener('popstate', () => {
@@ -1037,7 +1040,7 @@
           if (!display_name) { toast('Name cannot be empty.'); return; }
           const { error } = await sb.from('profiles').update({ display_name, about: about.value.trim() || null }).eq('id', me.id);
           if (error) { toast('Could not save.'); return; }
-          me.display_name = display_name; toast('Saved.');
+          me.display_name = display_name; setAvatar($('me-name'), display_name, me.avatar_path); toast('Saved.');
         }),
         button('Back up all chats', async () => {
           const { data: chats, error } = await sb.rpc('chat_list');
@@ -1057,9 +1060,32 @@
     const saved = error ? { error } : await sb.from('profiles').update({ avatar_path: path }).eq('id', me.id);
     if (saved.error) { toast('Could not save the photo.'); return; }
     if (before && before.avatar_path) await sb.storage.from(BUCKET).remove([before.avatar_path]);
+    me.avatar_path = path; setAvatar($('me-name'), me.display_name, path);
     toast('Photo updated.');
     openMyProfile();
   });
+
+  // ---------- settings, theme, chat filter ----------
+  function applyTheme() {
+    const pick = store.get('nanban-theme') || 'auto';
+    if (pick === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = pick;
+    const light = pick === 'light' || (pick === 'auto' && matchMedia('(prefers-color-scheme: light)').matches);
+    document.querySelector('meta[name="theme-color"]').content = light ? '#ffffff' : '#0e0e10';
+    document.querySelectorAll('[data-theme-pick]').forEach((b) => { const on = b.dataset.themePick === pick; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+  }
+  document.querySelectorAll('[data-theme-pick]').forEach((b) => b.addEventListener('click', () => { store.set('nanban-theme', b.dataset.themePick); applyTheme(); }));
+  matchMedia('(prefers-color-scheme: light)').addEventListener('change', applyTheme);
+  const closeSettings = () => { $('set-modal').hidden = true; };
+  $('btn-settings').addEventListener('click', () => { $('set-modal').hidden = false; });
+  $('set-close').addEventListener('click', closeSettings);
+  $('set-modal').addEventListener('click', (e) => { if (e.target === $('set-modal')) closeSettings(); });
+  ['btn-stars', 'btn-logout'].forEach((id) => $(id).addEventListener('click', closeSettings));
+  $('btn-profile').addEventListener('click', () => { closeSettings(); openMyProfile(); });
+  function filterChats() {
+    const q = $('chat-filter').value.trim().toLowerCase();
+    $('chat-list').querySelectorAll('.item').forEach((el) => { el.hidden = !!q && !el.dataset.find.includes(q); });
+  }
+  $('chat-filter').addEventListener('input', filterChats);
 
   // ---------- search ----------
   function openSearch() {
@@ -1098,16 +1124,17 @@
   // ---------- wallpaper (kept on this phone only) ----------
   const WALLS = {
     plain: '',
-    gold: 'radial-gradient(circle at 50% 0, #3a2f12, #0b0b0c 70%)',
-    dots: 'radial-gradient(#4a3d17 1.5px, transparent 1.6px) 0 0/22px 22px',
-    night: 'linear-gradient(160deg, #101a33, #0b0b0c)',
-    forest: 'linear-gradient(160deg, #0f2a22, #0b0b0c)',
-    wine: 'linear-gradient(160deg, #321322, #0b0b0c)'
+    gold: 'radial-gradient(circle at 50% 0, var(--w-gold), var(--chat) 70%)',
+    dots: 'radial-gradient(var(--gold-deep) 1.5px, transparent 1.6px) 0 0/22px 22px var(--chat)',
+    night: 'linear-gradient(160deg, var(--w-night), var(--chat))',
+    forest: 'linear-gradient(160deg, var(--w-forest), var(--chat))',
+    wine: 'linear-gradient(160deg, var(--w-wine), var(--chat))'
   };
   const store = {
     get: (k) => { try { return localStorage.getItem(k); } catch (_e) { return null; } },
     set: (k, v) => { try { localStorage.setItem(k, v); return true; } catch (_e) { return false; } }
   };
+  setTimeout(applyTheme, 0);      // after the whole script has run
   function applyWall() {
     const pick = store.get('nanban-wall') || 'plain';
     const photo = pick === 'photo' && store.get('nanban-wall-photo');
@@ -1119,7 +1146,7 @@
     Object.keys(WALLS).forEach((key) => {
       const b = button('', () => { store.set('nanban-wall', key); applyWall(); openWalls(); }, (store.get('nanban-wall') || 'plain') === key ? 'on' : '');
       b.setAttribute('aria-label', key + ' wallpaper');
-      b.style.background = WALLS[key] || '#0b0b0c';
+      b.style.background = WALLS[key] || 'var(--chat)';
       grid.append(b);
     });
     body.append(grid, rows(button('Use my own photo', () => $('wall-input').click())));
