@@ -8,7 +8,7 @@
   }
   const sb = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
   const BUCKET = 'chat-media';
-  const VAPID_PUBLIC_KEY = 'BJhDKtTdUh3_108_AasB-Yi6nDGpsoSseqykaTSTzlaJqY-x9wCLLhR-39p7VBSVAaqkFJ6em_4yuSFEaW9zIhI';  // public by design; the private half lives only in the Supabase edge function
+  const VAPID_PUBLIC_KEY = 'BFYExmm61xIx2-zgXCv0JIGx1sq3KdI81JHdUodKpR8LbszgjRhoRIFPC3CSUOieHaL8h84IrKfldvLHVNlqhts';  // public by design; the private half lives only in the Supabase edge function
   const COLS = 'id, sender_id, body, kind, media_path, duration_ms, created_at';
 
   let me = null;            // { id, username, display_name }
