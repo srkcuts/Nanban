@@ -1,5 +1,5 @@
-const CACHE = 'nanban-v8';
-const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'config.js', 'vendor/supabase.js', 'manifest.webmanifest', 'icons/icon-192.png'];
+const CACHE = 'nanban-v9';
+const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'config.js', 'vendor/supabase.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/badge.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -30,7 +30,7 @@ self.addEventListener('push', (e) => {
     await self.registration.showNotification(d.title || 'Nanban', {
       body: d.body || '',
       icon: 'icons/icon-192.png',
-      badge: 'icons/icon-192.png',
+      badge: 'icons/badge.png',
       tag: d.conversation_id || 'nanban',
       renotify: true,
       data: { conversation_id: d.conversation_id || null }
