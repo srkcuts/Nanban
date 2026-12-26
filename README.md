@@ -65,3 +65,13 @@ Users who have chats can no longer be deleted in the dashboard, so history is ne
 
 Hold a message (computer: right click) for actions, swipe right to reply. Edit works for 15 minutes.
 Originals of edited and deleted messages stay in the `message_archive` table (Supabase dashboard only).
+
+## Set 3: video, documents, captions, profiles, search, wallpaper, backup
+
+1. Supabase SQL Editor: run `sql/set3.sql` once (after set2.sql, before uploading the app files).
+2. Upload `app.js`, `index.html`, `style.css`, `sw.js`, `README.md` and `sql/set3.sql`.
+3. Close and reopen the app on every phone.
+
+Files are limited to 16 MB. Tap the name at the top of a chat for profile, search, wallpaper and backup.
+Tap your @name below the chat list for your photo, name, about and a backup of all chats.
+A backup is a text copy of the messages; photos, videos and documents stay only in Supabase.

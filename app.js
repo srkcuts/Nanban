@@ -9,7 +9,7 @@
   const sb = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
   const BUCKET = 'chat-media';
   const VAPID_PUBLIC_KEY = 'BFYExmm61xIx2-zgXCv0JIGx1sq3KdI81JHdUodKpR8LbszgjRhoRIFPC3CSUOieHaL8h84IrKfldvLHVNlqhts';  // public by design; the private half lives only in the Supabase edge function
-  const COLS = 'id, sender_id, body, kind, media_path, duration_ms, created_at, reply_to, forwarded, edited_at, deleted_at';
+  const COLS = 'id, sender_id, body, kind, media_path, duration_ms, created_at, reply_to, forwarded, edited_at, deleted_at, file_size';
 
   let me = null;            // { id, username, display_name }
   let current = null;       // { id, other }
@@ -38,7 +38,7 @@
     return d.toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
   };
   const fmtList = (iso) => (new Date(iso).toDateString() === new Date().toDateString() ? fmtTime(iso) : fmtDay(iso));
-  const preview = (m) => (m.deleted_at || m.kind === 'deleted' ? 'This message was deleted' : m.kind === 'image' ? 'Photo' : m.kind === 'sticker' ? 'Sticker' : m.kind === 'voice' ? 'Voice note' : m.body);
+  const preview = (m) => (m.deleted_at || m.kind === 'deleted' ? 'This message was deleted' : m.kind === 'image' ? 'Photo' : m.kind === 'sticker' ? 'Sticker' : m.kind === 'voice' ? 'Voice note' : m.kind === 'video' ? 'Video' : m.kind === 'file' ? 'Document: ' + m.body : m.body);
   const fmtDur = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
   const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2));
   let toastTimer;
@@ -254,7 +254,7 @@
       const unread = Number(r.unread) || 0;
       const btn = document.createElement('button');
       btn.className = 'item' + (unread ? ' unread' : '');
-      const av = document.createElement('div'); av.className = 'avatar'; av.textContent = initials(other.display_name);
+      const av = document.createElement('div'); av.className = 'avatar'; setAvatar(av, other.display_name, r.avatar_path);
       const body = document.createElement('div'); body.className = 'body';
       const top = document.createElement('div'); top.className = 'top';
       const name = document.createElement('span'); name.className = 'name'; name.textContent = other.display_name;
@@ -392,7 +392,7 @@
     el.replaceChildren();
     const kind = m.kind || 'text';
     const gone = !!m.deleted_at;
-    el.className = 'msg ' + (m.sender_id === me.id ? 'me' : 'them') + (gone ? ' gone' : (kind === 'image' ? ' media' : '') + (kind === 'sticker' ? ' sticker' : '') + (kind === 'voice' ? ' voice' : ''));
+    el.className = 'msg ' + (m.sender_id === me.id ? 'me' : 'them') + (gone ? ' gone' : (kind === 'image' ? ' media' : '') + (kind === 'sticker' ? ' sticker' : '') + (kind === 'voice' ? ' voice' : '') + (kind === 'video' ? ' video' : ''));
     const text = (value) => { const d = document.createElement('span'); d.className = 'text'; d.textContent = value; return d; };   // textContent only: never parsed as HTML
     if (gone) el.append(text('This message was deleted'));
     else {
@@ -400,7 +400,8 @@
       if (m.reply_to) el.append(quoteBox(m.reply_to));
       if (kind === 'voice') el.append(voicePlayer(m));
       else if (kind === 'text') el.append(text(m.body));
-      else if (kind === 'image') { el.append(mediaImg(m)); if (m.body) { const c = text(m.body); c.style.display = 'block'; c.style.padding = '6px 8px 0'; el.append(c); } }
+      else if (kind === 'image' || kind === 'video') { el.append(kind === 'image' ? mediaImg(m) : mediaVideo(m)); if (m.body) { const c = text(m.body); c.classList.add('cap'); el.append(c); } }
+      else if (kind === 'file') el.append(docBox(m));
       else if (kind === 'sticker') {
         const b = m.body && m.body.startsWith('builtin:') ? builtinById[m.body.slice(8)] : null;
         el.append(b ? stickerTile(b) : mediaImg(m));
@@ -438,7 +439,9 @@
     byId.clear(); reacts.clear(); starred.clear(); hidden.clear(); clearCtx();
     $('msgs').replaceChildren(); $('btn-down').hidden = true;
     $('chat-title').textContent = other.display_name;
-    $('chat-avatar').textContent = initials(other.display_name);
+    setAvatar($('chat-avatar'), other.display_name, other.avatar_path);
+    loadTheirProfile(other);
+    applyWall();
     $('msg-input').value = ''; syncComposer();
     if (!history.state || !history.state.chat) history.pushState({ chat: true }, '');
     show('v-chat');
@@ -508,7 +511,7 @@
   // Phone back button: close what is on top, then the chat, and only then leave the app.
   function closeOverlays() {
     let closed = false;
-    ['viewer', 'stk-modal', 'modal', 'act-modal', 'pick-modal'].forEach((id) => { if (!$(id).hidden) { $(id).hidden = true; closed = true; } });
+    ['viewer', 'stk-modal', 'modal', 'act-modal', 'pick-modal', 'send-modal', 'info-modal'].forEach((id) => { if (!$(id).hidden) { $(id).hidden = true; closed = true; } });
     return closed;
   }
   window.addEventListener('popstate', () => {
@@ -647,7 +650,7 @@
       if (error) { toast('Could not forward.'); return; }
       path = dest;
     }
-    const { error } = await sb.from('messages').insert({ conversation_id: to, kind: m.kind, body: m.body, media_path: path, duration_ms: m.duration_ms || null, forwarded: true });
+    const { error } = await sb.from('messages').insert({ conversation_id: to, kind: m.kind, body: m.body, media_path: path, duration_ms: m.duration_ms || null, file_size: m.file_size || null, forwarded: true });
     toast(error ? 'Could not forward.' : 'Forwarded.');
   }
 
@@ -734,7 +737,7 @@
     box.addEventListener('pointerdown', (e) => {
       held = false; stop();
       const hit = msgOf(e);
-      if (!hit || !hit.m || e.button !== 0) return;
+      if (!hit || !hit.m || e.button !== 0 || e.target.closest('video')) return;
       start = { ...hit, x: e.clientX, y: e.clientY, dx: 0, touch: e.pointerType !== 'mouse' };
       timer = setTimeout(() => { held = true; const m = start && start.m; stop(); if (m) openActions(m); }, 500);
     });
@@ -909,23 +912,260 @@
   $('rec-send').addEventListener('click', () => stopRec(true));
   $('rec-cancel').addEventListener('click', () => stopRec(false));
 
-  // ---------- photos ----------
-  $('btn-photo').addEventListener('click', () => $('photo-input').click());
-  $('photo-input').addEventListener('change', async (e) => {
-    const f = e.target.files[0]; e.target.value = '';
+  // ---------- photos, videos, documents ----------
+  const MAX_FILE = 16 * 1024 * 1024;
+  const fmtSize = (n) => (!n ? '' : n < 1024 * 1024 ? Math.max(1, Math.round(n / 1024)) + ' KB' : (n / 1048576).toFixed(1) + ' MB');
+  const extOf = (name) => { const x = /\.([A-Za-z0-9]{1,8})$/.exec(name || ''); return x ? x[1].toLowerCase() : 'bin'; };
+  let outgoing = null;                      // chosen file waiting for "Send"
+
+  $('btn-photo').addEventListener('click', () => openPicker('Attach', () => {
+    pickRow('Photo or video', 'Videos up to 16 MB', () => $('photo-input').click());
+    pickRow('Document', 'Any file up to 16 MB', () => $('file-input').click());
+  }));
+  function closePreview() {
+    if (outgoing) URL.revokeObjectURL(outgoing.url);
+    outgoing = null; $('send-modal').hidden = true; $('preview-box').replaceChildren(); $('caption').value = '';
+  }
+  async function choose(f, asDocument) {
     if (!f || !current) return;
-    if (!f.type.startsWith('image/')) { toast('Choose a photo.'); return; }
-    if (f.size > 40 * 1024 * 1024) { toast('That photo is too big.'); return; }
-    let blob;
-    try { blob = await shrink(f, 1280, 'image/jpeg', 0.8); } catch (_e) { toast('Could not read this photo.'); return; }
-    const path = current.id + '/' + uuid() + '.jpg';
-    const local = URL.createObjectURL(blob);
-    await sendRow({ kind: 'image', media_path: path }, { _localUrl: local }, async () => {
-      const { error } = await sb.storage.from(BUCKET).upload(path, blob, { contentType: 'image/jpeg', cacheControl: '3600' });
+    closePreview();
+    const kind = asDocument ? 'file' : f.type.startsWith('image/') ? 'image' : f.type.startsWith('video/') ? 'video' : 'file';
+    let blob = f;
+    if (kind === 'image') {
+      if (f.size > 40 * 1024 * 1024) { toast('That photo is too big.'); return; }
+      try { blob = await shrink(f, 1280, 'image/jpeg', 0.8); } catch (_e) { toast('Could not read this photo.'); return; }
+    } else if (f.size > MAX_FILE) { toast('Too big. The limit is 16 MB.'); return; }
+    if (!current) return;
+    outgoing = { kind, blob, name: (f.name || 'file').slice(-200), url: URL.createObjectURL(blob), conv: current.id };
+    let view;
+    if (kind === 'image') { view = document.createElement('img'); view.alt = 'Photo to send'; view.src = outgoing.url; }
+    else if (kind === 'video') { view = document.createElement('video'); view.controls = true; view.playsInline = true; view.src = outgoing.url; }
+    else { view = document.createElement('p'); view.textContent = '\u{1F4C4} ' + outgoing.name + ' (' + fmtSize(blob.size) + ')'; }
+    $('preview-box').append(view);
+    $('caption').hidden = kind === 'file';
+    $('send-modal').hidden = false;
+  }
+  $('photo-input').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; choose(f, false); });
+  $('file-input').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; choose(f, true); });
+  $('preview-cancel').addEventListener('click', closePreview);
+  $('preview-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const o = outgoing, caption = $('caption').value.trim();
+    if (!o || !current || current.id !== o.conv) { closePreview(); return; }
+    outgoing = null; $('send-modal').hidden = true; $('preview-box').replaceChildren(); $('caption').value = '';
+    const ext = o.kind === 'image' ? 'jpg' : extOf(o.name);
+    const type = o.kind === 'image' ? 'image/jpeg' : o.blob.type || 'application/octet-stream';
+    const path = o.conv + '/' + uuid() + '.' + ext;
+    const row = { kind: o.kind, media_path: path, file_size: o.blob.size };
+    if (o.kind === 'file') row.body = o.name; else if (caption) row.body = caption;
+    await sendRow(row, { _localUrl: o.url }, async () => {
+      const { error } = await sb.storage.from(BUCKET).upload(path, o.blob, { contentType: type, cacheControl: '3600' });
       return error;
     });
-    setTimeout(() => URL.revokeObjectURL(local), 60000);
+    setTimeout(() => URL.revokeObjectURL(o.url), 60000);
   });
+  function mediaVideo(m) {
+    const v = document.createElement('video');
+    v.controls = true; v.preload = 'metadata'; v.playsInline = true;
+    v.addEventListener('loadedmetadata', () => { if (stick) toBottom(); });
+    if (m._localUrl) v.src = m._localUrl;
+    else getUrl(m.media_path).then((u) => { if (u) v.src = u; });
+    return v;
+  }
+  function docBox(m) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'doc';
+    const icon = document.createElement('b'); icon.textContent = '\u{1F4C4}';
+    const label = document.createElement('span'); label.textContent = m.body;
+    const size = document.createElement('small'); size.textContent = fmtSize(m.file_size);
+    label.append(size); b.append(icon, label);
+    b.addEventListener('click', async () => {
+      // always downloaded, never opened as a web page
+      const { data, error } = await sb.storage.from(BUCKET).createSignedUrl(m.media_path, 60, { download: m.body });
+      if (error || !data) { toast('Could not download.'); return; }
+      const a = document.createElement('a'); a.href = data.signedUrl; a.download = m.body; a.rel = 'noopener';
+      document.body.append(a); a.click(); a.remove();
+    });
+    return b;
+  }
+
+  // ---------- profiles ----------
+  function setAvatar(el, name, path) {
+    el.textContent = initials(name);
+    el.dataset.path = path || '';
+    if (!path) return;
+    getUrl(path).then((u) => {
+      if (!u || el.dataset.path !== path) return;
+      const img = document.createElement('img'); img.alt = ''; img.src = u;
+      el.replaceChildren(img);
+    });
+  }
+  async function loadTheirProfile(other) {
+    const { data } = await sb.from('profiles').select('about, avatar_path').eq('id', other.id).maybeSingle();
+    if (!data || !current || current.other.id !== other.id) return;
+    Object.assign(current.other, data);
+    setAvatar($('chat-avatar'), other.display_name, data.avatar_path);
+  }
+  function openInfo(title) { $('info-title').textContent = title; $('info-body').replaceChildren(); $('info-modal').hidden = false; return $('info-body'); }
+  $('info-close').addEventListener('click', () => { $('info-modal').hidden = true; });
+  function line(text, cls) { const p = document.createElement('p'); p.textContent = text; p.className = cls || ''; return p; }
+  function rows(...items) { const d = document.createElement('div'); d.className = 'act-list'; d.append(...items); return d; }
+
+  function openContact() {
+    if (!current) return;
+    const o = current.other;
+    const body = openInfo('Contact');
+    const av = document.createElement('div'); av.className = 'avatar big'; setAvatar(av, o.display_name, o.avatar_path);
+    if (o.avatar_path) av.addEventListener('click', async () => openViewer(await getUrl(o.avatar_path)));
+    body.append(av, line(o.display_name, 'center-text'), line('@' + o.username, 'center-text muted'), line(o.about || '', 'center-text'),
+      rows(button('Search in this chat', openSearch), button('Wallpaper', openWalls), button('Save a copy of this chat', () => backup([{ conversation_id: current.id, display_name: o.display_name }]))));
+  }
+  $('btn-menu').addEventListener('click', openContact);
+  $('chat-avatar').addEventListener('click', openContact);
+  $('chat-title').parentElement.addEventListener('click', openContact);
+
+  async function openMyProfile() {
+    const body = openInfo('My profile');
+    const { data } = await sb.from('profiles').select('display_name, about, avatar_path').eq('id', me.id).maybeSingle();
+    if (!data || $('info-modal').hidden) return;
+    const av = document.createElement('div'); av.className = 'avatar big'; setAvatar(av, data.display_name, data.avatar_path);
+    const field = (value, label, max) => { const i = document.createElement('input'); i.value = value || ''; i.maxLength = max; i.placeholder = label; i.setAttribute('aria-label', label); return i; };
+    const name = field(data.display_name, 'Your name', 40), about = field(data.about, 'About', 140);
+    body.replaceChildren(av, rows(button(data.avatar_path ? 'Change photo' : 'Add photo', () => $('avatar-input').click())), name, about,
+      rows(
+        button('Save name and about', async () => {
+          const display_name = name.value.trim();
+          if (!display_name) { toast('Name cannot be empty.'); return; }
+          const { error } = await sb.from('profiles').update({ display_name, about: about.value.trim() || null }).eq('id', me.id);
+          if (error) { toast('Could not save.'); return; }
+          me.display_name = display_name; toast('Saved.');
+        }),
+        button('Back up all chats', async () => {
+          const { data: chats, error } = await sb.rpc('chat_list');
+          if (error) { toast('Backup failed.'); return; }
+          backup(chats || []);
+        })));
+  }
+  $('me-name').addEventListener('click', openMyProfile);
+  $('avatar-input').addEventListener('change', async (e) => {
+    const f = e.target.files[0]; e.target.value = '';
+    if (!f || !me) return;
+    let blob;
+    try { blob = await shrink(f, 512, 'image/jpeg', 0.85); } catch (_e) { toast('Could not read this photo.'); return; }
+    const path = 'avatars/' + me.id + '/' + uuid() + '.jpg';
+    const { data: before } = await sb.from('profiles').select('avatar_path').eq('id', me.id).maybeSingle();
+    const { error } = await sb.storage.from(BUCKET).upload(path, blob, { contentType: 'image/jpeg', cacheControl: '3600' });
+    const saved = error ? { error } : await sb.from('profiles').update({ avatar_path: path }).eq('id', me.id);
+    if (saved.error) { toast('Could not save the photo.'); return; }
+    if (before && before.avatar_path) await sb.storage.from(BUCKET).remove([before.avatar_path]);
+    toast('Photo updated.');
+    openMyProfile();
+  });
+
+  // ---------- search ----------
+  function openSearch() {
+    if (!current) return;
+    const conv = current.id;
+    const body = openInfo('Search');
+    const input = document.createElement('input'); input.type = 'search'; input.placeholder = 'Search messages'; input.setAttribute('aria-label', 'Search messages');
+    const out = rows();
+    body.append(input, out);
+    let timer = null, turn = 0;
+    input.addEventListener('input', () => {
+      clearTimeout(timer);
+      const mine = ++turn;
+      timer = setTimeout(async () => {
+        const q = input.value.trim();
+        if (q.length < 2) { out.replaceChildren(); return; }
+        const pattern = '%' + q.replace(/[\\%_]/g, '\\$&') + '%';
+        const { data, error } = await sb.from('messages').select(COLS).eq('conversation_id', conv).ilike('body', pattern).neq('kind', 'sticker').order('id', { ascending: false }).limit(50);
+        if (mine !== turn || !current || current.id !== conv) return;
+        const ids = (data || []).map((m) => m.id);
+        const { data: gone } = ids.length ? await sb.from('hidden_messages').select('message_id').in('message_id', ids) : { data: [] };
+        const skip = new Set((gone || []).map((x) => x.message_id));
+        const found = (data || []).filter((m) => !m.deleted_at && !skip.has(m.id));
+        out.replaceChildren();
+        if (error || !found.length) { out.append(line(error ? 'Search failed.' : 'Nothing found.', 'muted')); return; }
+        found.forEach((m) => {
+          const b = button(preview(m), () => { $('info-modal').hidden = true; jumpTo(m.id); });
+          const s = document.createElement('small'); s.textContent = nameOf(m.sender_id) + ' \u00b7 ' + fmtDay(m.created_at) + ' ' + fmtTime(m.created_at);
+          b.append(s); out.append(b);
+        });
+      }, 300);
+    });
+    input.focus();
+  }
+
+  // ---------- wallpaper (kept on this phone only) ----------
+  const WALLS = {
+    plain: '',
+    gold: 'radial-gradient(circle at 50% 0, #3a2f12, #0b0b0c 70%)',
+    dots: 'radial-gradient(#4a3d17 1.5px, transparent 1.6px) 0 0/22px 22px',
+    night: 'linear-gradient(160deg, #101a33, #0b0b0c)',
+    forest: 'linear-gradient(160deg, #0f2a22, #0b0b0c)',
+    wine: 'linear-gradient(160deg, #321322, #0b0b0c)'
+  };
+  const store = {
+    get: (k) => { try { return localStorage.getItem(k); } catch (_e) { return null; } },
+    set: (k, v) => { try { localStorage.setItem(k, v); return true; } catch (_e) { return false; } }
+  };
+  function applyWall() {
+    const pick = store.get('nanban-wall') || 'plain';
+    const photo = pick === 'photo' && store.get('nanban-wall-photo');
+    document.querySelector('.msgs-wrap').style.background = photo ? 'linear-gradient(rgba(0,0,0,.45),rgba(0,0,0,.45)), url("' + photo + '") center/cover' : WALLS[pick] || '';
+  }
+  function openWalls() {
+    const body = openInfo('Wallpaper');
+    const grid = document.createElement('div'); grid.className = 'walls';
+    Object.keys(WALLS).forEach((key) => {
+      const b = button('', () => { store.set('nanban-wall', key); applyWall(); openWalls(); }, (store.get('nanban-wall') || 'plain') === key ? 'on' : '');
+      b.setAttribute('aria-label', key + ' wallpaper');
+      b.style.background = WALLS[key] || '#0b0b0c';
+      grid.append(b);
+    });
+    body.append(grid, rows(button('Use my own photo', () => $('wall-input').click())));
+  }
+  $('wall-input').addEventListener('change', async (e) => {
+    const f = e.target.files[0]; e.target.value = '';
+    if (!f) return;
+    try {
+      const blob = await shrink(f, 1280, 'image/jpeg', 0.7);
+      const url = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(blob); });
+      if (!store.set('nanban-wall-photo', url) || !store.set('nanban-wall', 'photo')) throw new Error('full');
+      applyWall(); $('info-modal').hidden = true;
+    } catch (_e) { toast('Could not use this photo.'); }
+  });
+
+  // ---------- backup: a text copy of the messages (files stay in Supabase) ----------
+  let backingUp = false;
+  async function backup(chats) {
+    if (backingUp) return;
+    backingUp = true;
+    toast('Preparing backup\u2026');
+    try {
+      let out = 'Nanban backup, ' + new Date().toLocaleString() + '\n';
+      for (const c of chats) {
+        out += '\n===== Chat with ' + c.display_name + ' =====\n';
+        let after = 0;
+        for (;;) {
+          const { data, error } = await sb.from('messages').select(COLS).eq('conversation_id', c.conversation_id).gt('id', after).order('id', { ascending: true }).limit(500);
+          if (error) throw error;
+          if (!data.length) break;
+          for (const m of data) {
+            const what = m.deleted_at ? '(deleted)' : m.kind === 'text' ? m.body
+              : m.kind === 'sticker' ? '<Sticker>' : '<' + (m.kind === 'image' ? 'Photo' : m.kind === 'voice' ? 'Voice note' : m.kind === 'video' ? 'Video' : 'Document') + '>' + (m.body ? ' ' + m.body : '');
+            out += '[' + new Date(m.created_at).toLocaleString() + '] ' + (m.sender_id === me.id ? me.display_name : c.display_name) + ': ' + what + '\n';
+          }
+          after = data[data.length - 1].id;
+        }
+      }
+      const url = URL.createObjectURL(new Blob([out], { type: 'text/plain;charset=utf-8' }));
+      const a = document.createElement('a'); a.href = url; a.download = 'nanban-backup-' + new Date().toISOString().slice(0, 10) + '.txt';
+      document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      toast('Backup saved to Downloads.');
+    } catch (_e) { toast('Backup failed. Check your connection.'); }
+    backingUp = false;
+  }
 
   // ---------- stickers ----------
   let stkTab = 'builtin', stkEdit = false;
