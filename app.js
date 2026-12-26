@@ -24,7 +24,14 @@
     ['dei', 'DEI!', '#e6f2a8', 1], ['vaa', 'VAA DA', '#ffd84d', 0], ['thanks', 'THANKS', '#bfe8cb', 1],
     ['love', 'LOVE U', '#ffc2d4', 0], ['miss', 'MISS U', '#f2dcf5', 1], ['wait', 'WAIT', '#cdd6ff', 0], ['busy', 'BUSY', '#ffe2c7', 1]
   ].map(([id, text, color, round]) => ({ id, text, color, round }));
-  const builtinById = Object.fromEntries(BUILTIN.map((s) => [s.id, s]));
+  // moving stickers: an emoji with a word, animated by CSS
+  const ANIM = [
+    ['a_hi', '\u{1F44B}', 'HI DA', 'wave'], ['a_love', '\u2764\uFE0F', 'LOVE U', 'beat'], ['a_lol', '\u{1F923}', 'HA HA', 'shake'], ['a_super', '\u{1F929}', 'SUPER', 'bounce'],
+    ['a_vanakkam', '\u{1F64F}', 'VANAKKAM', 'float'], ['a_ok', '\u{1F44D}', 'OK DA', 'bounce'], ['a_cry', '\u{1F62D}', 'SORRY', 'shake'], ['a_angry', '\u{1F621}', 'KOVAM', 'shake'],
+    ['a_night', '\u{1F319}', 'GOOD NIGHT', 'float'], ['a_morning', '\u{1F31E}', 'GOOD MORNING', 'spin'], ['a_party', '\u{1F973}', 'PARTY', 'bounce'], ['a_bday', '\u{1F382}', 'HAPPY BDAY', 'beat'],
+    ['a_food', '\u{1F35B}', 'SAAPTIYA?', 'float'], ['a_think', '\u{1F914}', 'ENNA?', 'wave'], ['a_sleep', '\u{1F634}', 'THOOKAM', 'float'], ['a_bless', '\u2728', 'GOD BLESS', 'beat']
+  ].map(([id, emoji, text, anim]) => ({ id, emoji, text, anim }));
+  const builtinById = Object.fromEntries(BUILTIN.concat(ANIM).map((s) => [s.id, s]));
 
   const views = ['v-login', 'v-list', 'v-chat'];
   const show = (id) => views.forEach((v) => { $(v).hidden = v !== id; });
@@ -348,6 +355,13 @@
   $('msgs').addEventListener('scroll', () => { stick = nearBottom(); });
 
   function stickerTile(s) {
+    if (s.emoji) {
+      const a = document.createElement('div'); a.className = 'stk-anim a-' + s.anim;
+      const e = document.createElement('b'); e.textContent = s.emoji;
+      const w = document.createElement('span'); w.textContent = s.text;
+      a.append(e, w);
+      return a;
+    }
     const t = document.createElement('div');
     t.className = 'stk-tile' + (s.round ? ' round' : '');
     t.style.background = s.color; t.textContent = s.text;
@@ -414,6 +428,7 @@
     t.textContent = (starred.has(m.id) && !gone ? '\u2605 ' : '') + (m.edited_at && !gone ? 'edited ' : '') + fmtTime(m.created_at);
     if (m.sender_id === me.id && !gone) { const k = document.createElement('span'); k.className = 'tick'; t.append(k); }
     el.append(t);
+    if (!gone && kind === 'text' && !m.reply_to && onlyEmoji(m.body)) el.classList.add('jumbo');
     if (!gone) drawReactions(el, m.id);
   }
   function addMsg(m, pending, bulk) {
@@ -678,6 +693,14 @@
     if (!m.deleted_at) {
       const mine = (reacts.get(m.id) || {})[me.id];
       EMOJI.forEach((e) => emoji.append(button(e, () => { close(); react(m, e); }, mine === e ? 'on' : '')));
+      const more = button('+', () => {
+        const grid = document.createElement('div'); grid.className = 'emo-grid';
+        CATS[0][2].concat(CATS[1][2], CATS[2][2]).forEach((e) => grid.append(button(e, () => { close(); react(m, e); })));
+        emoji.replaceChildren(); list.replaceChildren(grid);
+      });
+      more.setAttribute('aria-label', 'More reactions');
+      emoji.append(more);
+      if (m.kind === 'sticker' && m.media_path && !m.media_path.startsWith('stickers/' + me.id + '/')) item('Add to my stickers', () => keepSticker(m.media_path));
       item('Reply', () => startReply(m));
       if (m.kind === 'text') item('Copy', () => copyText(m.body));
       item('Forward', () => openForward(m));
@@ -846,6 +869,7 @@
     box.style.height = '';
     if (box.value && box.scrollHeight) box.style.height = Math.min(132, box.scrollHeight + 2) + 'px';
   }
+  $('msg-input').addEventListener('focus', () => { $('stk-modal').hidden = true; });
   $('msg-input').addEventListener('input', () => {
     syncComposer();
     if (channel && current && $('msg-input').value && Date.now() - lastTypingSent > 2000) {
@@ -1194,15 +1218,83 @@
     backingUp = false;
   }
 
-  // ---------- stickers ----------
-  let stkTab = 'builtin', stkEdit = false;
+  // ---------- emoji and stickers ----------
+  const words = (t) => t.split(' ');
+  const CATS = [
+    ['Smileys', '\u{1F600}', words('😀 😃 😄 😁 😆 😅 🤣 😂 🙂 🙃 😉 😊 😇 🥰 😍 🤩 😘 😗 😚 😙 🥲 😋 😛 😜 🤪 😝 🤑 🤗 🤭 🤫 🤔 🤐 🤨 😐 😑 😶 😏 😒 🙄 😬 😌 😔 😪 🤤 😴 😷 🤒 🤕 🤢 🤮 🤧 🥵 🥶 🥴 😵 🤯 🤠 🥳 😎 🤓 🧐 😕 😟 🙁 😮 😯 😲 😳 🥺 😦 😧 😨 😰 😥 😢 😭 😱 😖 😣 😞 😓 😩 😫 🥱 😤 😡 😠 🤬 😈 👿 💀 💩 🤡 👻 👽 🤖 🙈 🙉 🙊')],
+    ['Hands', '\u{1F44B}', words('👋 🤚 ✋ 🖖 👌 🤌 🤏 ✌️ 🤞 🤟 🤘 🤙 👈 👉 👆 👇 ☝️ 👍 👎 ✊ 👊 🤛 🤜 👏 🙌 👐 🤲 🤝 🙏 ✍️ 💅 🤳 💪 👂 👃 👀 👅 👄 👶 🧒 👦 👧 🧑 👨 👩 🧓 👴 👵 🙅 🙆 💁 🙋 🙇 🤦 🤷 🏃 🚶 💃 🕺')],
+    ['Hearts', '\u2764\uFE0F', words('❤️ 🧡 💛 💚 💙 💜 🖤 🤍 🤎 💔 ❣️ 💕 💞 💓 💗 💖 💘 💝 💟 💋 💌 💯 💢 💥 💫 💦 💨 💬 💭 💤 ✨ 🎉 🎊 🔥 ⭐ 🌟 ✅ ❌ ❓ ❗')],
+    ['Nature', '\u{1F436}', words('🐶 🐱 🐭 🐹 🐰 🦊 🐻 🐼 🐨 🐯 🦁 🐮 🐷 🐸 🐵 🐔 🐧 🐦 🐤 🦆 🦅 🦉 🐺 🐴 🦄 🐝 🦋 🐌 🐞 🐜 🐢 🐍 🐙 🐠 🐬 🐳 🐘 🐪 🦒 🐐 🐑 🌵 🎄 🌲 🌳 🌴 🌱 🌿 🍀 🌺 🌻 🌹 🌷 🌸 💐 🌞 🌙 ⛅ 🌧️ ⛈️ 🌈 ❄️ 🌊')],
+    ['Food', '\u{1F35B}', words('🍏 🍎 🍐 🍊 🍋 🍌 🍉 🍇 🍓 🍒 🍑 🥭 🍍 🥥 🥝 🍅 🍆 🥑 🥕 🌽 🌶️ 🥒 🥔 🍠 🥐 🍞 🥖 🧀 🥚 🍳 🥞 🍗 🍖 🌭 🍔 🍟 🍕 🥪 🌮 🌯 🥗 🍝 🍜 🍲 🍛 🍣 🍱 🥟 🍚 🍙 🍧 🍨 🍦 🧁 🍰 🎂 🍭 🍬 🍫 🍿 🍩 🍪 🥛 ☕ 🍵 🥤 🧃')],
+    ['Things', '\u26BD', words('⚽ 🏀 🏈 ⚾ 🎾 🏐 🏓 🏸 🏏 🥅 ⛳ 🎣 🥊 🎯 🎮 🎲 🎭 🎨 🎬 🎤 🎧 🎼 🎹 🥁 🎷 🎺 🎸 🎻 🏆 🥇 🥈 🥉 🚗 🚕 🚌 🚓 🚑 🚒 🚲 🛵 🏍️ 🚂 ✈️ 🚀 ⛵ 🏠 🏫 🏥 ⛪ 🏖️ ⌚ 📱 💻 📷 📺 💡 🔦 📚 📝 ✏️ 📌 📎 🔑 🎁 🎈 💰 💳 ⏰ 📞')]
+  ];
+  const seg = typeof Intl !== 'undefined' && Intl.Segmenter ? new Intl.Segmenter() : null;
+  const chars = (t) => (seg ? [...seg.segment(t)].map((x) => x.segment) : Array.from(t));
+  function onlyEmoji(body) {
+    const c = chars((body || '').trim());
+    return !!seg && c.length >= 1 && c.length <= 3 && c.every((x) => /\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(x));
+  }
+  function recents(key) { try { const v = JSON.parse(store.get(key) || '[]'); return Array.isArray(v) ? v : []; } catch (_e) { return []; } }
+  function remember(key, item, max) {
+    const id = JSON.stringify(item);
+    store.set(key, JSON.stringify([item, ...recents(key).filter((x) => JSON.stringify(x) !== id)].slice(0, max)));
+  }
+
+  function insertEmoji(e) {
+    const box = $('msg-input');
+    if (box.value.length + e.length > box.maxLength) return;
+    box.setRangeText(e, box.selectionStart, box.selectionEnd, 'end');
+    remember('nanban-emoji', e, 24);
+    box.dispatchEvent(new Event('input'));
+  }
+  $('emo-del').addEventListener('click', () => {
+    const box = $('msg-input');
+    let from = box.selectionStart; const to = box.selectionEnd;
+    if (from === to) { const last = chars(box.value.slice(0, to)).pop(); if (!last) return; from = to - last.length; }
+    box.setRangeText('', from, to, 'end');
+    box.dispatchEvent(new Event('input'));
+  });
+  function renderEmoji() {
+    const grid = $('emo-grid');
+    grid.replaceChildren();
+    const add = (title, list) => {
+      if (!list.length) return null;
+      const h = document.createElement('h3'); h.textContent = title; grid.append(h);
+      list.forEach((e) => grid.append(button(e, () => insertEmoji(e))));
+      return h;
+    };
+    add('Recent', recents('nanban-emoji').filter((x) => typeof x === 'string'));
+    const cats = $('emo-cats');
+    cats.replaceChildren();
+    CATS.forEach(([name, icon, list]) => {
+      const head = add(name, list);
+      const b = button(icon, () => head.scrollIntoView({ block: 'start' }));
+      b.setAttribute('aria-label', name);
+      cats.append(b);
+    });
+  }
+
+  let stkTab = 'emoji', stkEdit = false;
+  const TABS = ['emoji', 'anim', 'builtin', 'mine'];
   function setTab(t) {
     stkTab = t; stkEdit = false;
-    $('tab-builtin').classList.toggle('on', t === 'builtin');
-    $('tab-mine').classList.toggle('on', t === 'mine');
-    $('tab-builtin').setAttribute('aria-selected', t === 'builtin');
-    $('tab-mine').setAttribute('aria-selected', t === 'mine');
+    TABS.forEach((n) => { $('tab-' + n).classList.toggle('on', t === n); $('tab-' + n).setAttribute('aria-selected', t === n); });
+    const emo = t === 'emoji';
+    $('emo-grid').hidden = !emo; $('emo-cats').hidden = !emo; $('emo-del').hidden = !emo; $('stk-grid').hidden = emo;
+    $('stk-grid').parentElement.scrollTop = 0;
     renderStickers();
+  }
+  function builtinButton(s) {
+    const b = button('', () => sendSticker({ body: 'builtin:' + s.id }), 'stk-btn');
+    b.setAttribute('aria-label', 'Send sticker ' + s.text);
+    b.append(stickerTile(s));
+    return b;
+  }
+  function pictureButton(p) {
+    const b = button('', null, 'stk-btn');
+    const img = document.createElement('img'); img.alt = ''; getUrl(p).then((u) => { if (u) img.src = u; });
+    b.append(img);
+    return b;
   }
   async function renderStickers() {
     const grid = $('stk-grid');
@@ -1210,13 +1302,22 @@
     $('stk-actions').hidden = stkTab !== 'mine';
     $('stk-empty').hidden = true;
     $('stk-edit').textContent = stkEdit ? 'Done' : 'Edit';
-    if (stkTab === 'builtin') {
-      for (const s of BUILTIN) {
-        const b = document.createElement('button'); b.type = 'button'; b.className = 'stk-btn'; b.setAttribute('aria-label', 'Send sticker ' + s.text);
-        b.append(stickerTile(s));
-        b.addEventListener('click', () => sendSticker({ body: 'builtin:' + s.id }));
-        grid.append(b);
+    if (stkTab === 'emoji') { renderEmoji(); return; }
+    const head = (t) => { const h = document.createElement('div'); h.className = 'stk-head-row'; h.textContent = t; grid.append(h); };
+    if (stkTab === 'builtin') { BUILTIN.forEach((s) => grid.append(builtinButton(s))); return; }
+    if (stkTab === 'anim') {
+      const used = recents('nanban-stickers').filter((x) => x && (x.media_path || builtinById[String(x.body).slice(8)])).slice(0, 8);
+      if (used.length) {
+        head('Recent');
+        used.forEach((x) => {
+          if (!x.media_path) { grid.append(builtinButton(builtinById[x.body.slice(8)])); return; }
+          const b = pictureButton(x.media_path); b.setAttribute('aria-label', 'Send sticker');
+          b.addEventListener('click', () => sendSticker(x));
+          grid.append(b);
+        });
+        head('All');
       }
+      ANIM.forEach((s) => grid.append(builtinButton(s)));
       return;
     }
     const folder = 'stickers/' + me.id;
@@ -1224,13 +1325,13 @@
     if (stkTab !== 'mine') return;
     const paths = (data || []).filter((f) => f.id && f.name).map((f) => folder + '/' + f.name);
     await warmUrls(paths);
+    if (stkTab !== 'mine') return;
+    grid.replaceChildren();
     $('stk-empty').hidden = paths.length > 0;
     for (const p of paths) {
-      const b = document.createElement('button'); b.type = 'button'; b.className = 'stk-btn';
+      const b = pictureButton(p);
       b.setAttribute('aria-label', stkEdit ? 'Delete sticker' : 'Send sticker');
-      const img = document.createElement('img'); img.alt = ''; getUrl(p).then((u) => { if (u) img.src = u; });
-      b.append(img);
-      if (stkEdit) { const d = document.createElement('span'); d.className = 'del'; d.textContent = '×'; b.append(d); }
+      if (stkEdit) { const d = document.createElement('span'); d.className = 'del'; d.textContent = '\u00d7'; b.append(d); }
       b.addEventListener('click', async () => {
         if (!stkEdit) { sendSticker({ media_path: p }); return; }
         const { data: gone, error } = await sb.storage.from(BUCKET).remove([p]);
@@ -1241,14 +1342,24 @@
       grid.append(b);
     }
   }
+  async function keepSticker(path) {
+    const dest = 'stickers/' + me.id + '/' + uuid() + path.slice(path.lastIndexOf('.'));
+    const { error } = await sb.storage.from(BUCKET).copy(path, dest);
+    toast(error ? 'Could not add sticker.' : 'Added to your stickers.');
+  }
   function sendSticker(part) {
+    remember('nanban-stickers', part, 8);
     $('stk-modal').hidden = true;
     sendRow({ kind: 'sticker', body: part.body || null, media_path: part.media_path || null });
   }
-  $('btn-sticker').addEventListener('click', () => { $('stk-modal').hidden = false; setTab(stkTab); });
+  $('btn-sticker').addEventListener('click', () => {
+    if (!$('stk-modal').hidden) { $('stk-modal').hidden = true; $('msg-input').focus(); return; }
+    $('msg-input').blur();                     // the panel takes the keyboard's place
+    $('stk-modal').hidden = false;
+    setTab(stkTab);
+  });
   $('stk-close').addEventListener('click', () => { $('stk-modal').hidden = true; });
-  $('tab-builtin').addEventListener('click', () => setTab('builtin'));
-  $('tab-mine').addEventListener('click', () => setTab('mine'));
+  TABS.forEach((n) => $('tab-' + n).addEventListener('click', () => setTab(n)));
   $('stk-edit').addEventListener('click', () => { stkEdit = !stkEdit; renderStickers(); });
   $('stk-add').addEventListener('click', () => $('sticker-input').click());
   $('sticker-input').addEventListener('change', async (e) => {

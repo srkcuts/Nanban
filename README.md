@@ -79,3 +79,7 @@ A backup is a text copy of the messages; photos, videos and documents stay only 
 ## Redesign: light and dark
 
 Upload `app.js`, `index.html`, `style.css`, `sw.js`, `README.md`. No SQL change. Theme: the menu at the top of the chat list.
+
+## Emoji keyboard and animated stickers
+
+Upload `app.js`, `index.html`, `style.css`, `sw.js`, `README.md`. No SQL change. Both phones need the update to see the new stickers.

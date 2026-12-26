@@ -58,7 +58,7 @@
     </div>
     <form id="send-form" class="composer">
       <div class="pill">
-      <button type="button" id="btn-sticker" class="icon-btn flat" aria-label="Stickers">
+      <button type="button" id="btn-sticker" class="icon-btn flat" aria-label="Emoji and stickers">
         <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 0-8 8h1a7 7 0 0 0 7-7z"/><path d="M20 13c-4 0-7 3-7 7"/><path d="M9 10h.01M15 10h.01M8.5 14c1.5 1.5 3.5 1.5 5 0"/></svg>
       </button>
       <textarea id="msg-input" rows="1" autocomplete="off" placeholder="Message" aria-label="Message" maxlength="4000"></textarea>
@@ -78,6 +78,28 @@
       <span class="muted rec-hint">Recording</span>
       <button type="button" id="rec-send" class="send" aria-label="Send voice note">&#10148;</button>
     </div>
+    <div id="stk-modal" class="kbd" hidden>
+      <div class="kbd-body">
+        <div id="emo-grid" class="emo-grid"></div>
+        <div id="stk-grid" class="stk-grid" hidden></div>
+        <p id="stk-empty" class="muted center" hidden>No stickers yet. Add a picture as your own sticker.</p>
+      </div>
+      <div id="emo-cats" class="emo-cats"></div>
+      <div id="stk-actions" class="row" hidden>
+        <button type="button" id="stk-add" class="btn ghost">Add sticker</button>
+        <button type="button" id="stk-edit" class="btn ghost">Edit</button>
+      </div>
+      <div class="kbd-bar">
+        <div class="tabs" role="tablist">
+          <button type="button" id="tab-emoji" class="tab on" role="tab">Emoji</button>
+          <button type="button" id="tab-anim" class="tab" role="tab">Animated</button>
+          <button type="button" id="tab-builtin" class="tab" role="tab">Text</button>
+          <button type="button" id="tab-mine" class="tab" role="tab">Mine</button>
+        </div>
+        <button type="button" id="emo-del" class="icon-btn flat" aria-label="Delete">&#9003;</button>
+        <button type="button" id="stk-close" class="icon-btn flat" aria-label="Close emoji and stickers">&#215;</button>
+      </div>
+    </div>
     <input id="photo-input" type="file" accept="image/*,video/*" hidden>
     <input id="file-input" type="file" hidden>
     <input id="sticker-input" type="file" accept="image/*" hidden>
@@ -94,24 +116,6 @@
         <button type="submit" class="btn">Start</button>
       </div>
     </form>
-  </div>
-
-  <div id="stk-modal" class="modal" hidden>
-    <div class="sheet stk">
-      <div class="stk-head">
-        <div class="tabs" role="tablist">
-          <button type="button" id="tab-builtin" class="tab on" role="tab">Built-in</button>
-          <button type="button" id="tab-mine" class="tab" role="tab">Mine</button>
-        </div>
-        <button type="button" id="stk-close" class="link">Close</button>
-      </div>
-      <div id="stk-grid" class="stk-grid"></div>
-      <p id="stk-empty" class="muted center" hidden>No stickers yet. Add a picture as your own sticker.</p>
-      <div id="stk-actions" class="row" hidden>
-        <button type="button" id="stk-add" class="btn ghost">Add sticker</button>
-        <button type="button" id="stk-edit" class="btn ghost">Edit</button>
-      </div>
-    </div>
   </div>
 
   <div id="set-modal" class="modal" hidden>
