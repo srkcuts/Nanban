@@ -302,3 +302,5 @@ input,.composer textarea{color:var(--text)}
 @keyframes spin{to{transform:rotate(360deg)}}
 @keyframes float{50%{transform:translateY(-10px) rotate(-4deg)}}
 @media (prefers-reduced-motion: reduce){.stk-anim b{animation:none!important}}
+
+.viewer #viewer-save{right:68px;display:flex;align-items:center;justify-content:center}

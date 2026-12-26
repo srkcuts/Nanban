@@ -90,7 +90,27 @@
     if (!blob) throw new Error('encode failed');
     return blob;
   }
-  function openViewer(src) { if (!src) return; $('viewer-img').src = src; $('viewer').hidden = false; }
+  let viewing = null;       // the chat photo shown full screen (profile photos have no download)
+  function openViewer(src, m) {
+    if (!src) return;
+    viewing = m && m.media_path ? m : null;
+    $('viewer-save').hidden = !viewing;
+    $('viewer-img').src = src; $('viewer').hidden = false;
+  }
+  // Save a photo, video, voice note or document to the phone's Downloads.
+  async function download(m) {
+    const ext = m.media_path.slice(m.media_path.lastIndexOf('.'));
+    const d = new Date(m.created_at), two = (n) => String(n).padStart(2, '0');
+    const name = m.kind === 'file' ? m.body
+      : 'nanban-' + d.getFullYear() + two(d.getMonth() + 1) + two(d.getDate()) + '-' + two(d.getHours()) + two(d.getMinutes()) + two(d.getSeconds()) + ext;
+    const { data, error } = await sb.storage.from(BUCKET).createSignedUrl(m.media_path, 60, { download: name });
+    if (error || !data) { toast('Could not download.'); return; }
+    // always downloaded, never opened as a web page
+    const a = document.createElement('a'); a.href = data.signedUrl; a.download = name; a.rel = 'noopener';
+    document.body.append(a); a.click(); a.remove();
+    toast('Downloading\u2026');
+  }
+  $('viewer-save').addEventListener('click', (e) => { e.stopPropagation(); if (viewing) download(viewing); });
   $('viewer').addEventListener('click', () => { $('viewer').hidden = true; $('viewer-img').removeAttribute('src'); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeOverlays(); });
 
@@ -373,7 +393,7 @@
     img.addEventListener('load', () => { if (stick) toBottom(); });
     if (m._localUrl) img.src = m._localUrl;
     else getUrl(m.media_path).then((u) => { if (u) img.src = u; else img.alt = 'Could not load'; });
-    if (m.kind === 'image') img.addEventListener('click', () => openViewer(img.currentSrc || img.src));
+    if (m.kind === 'image') img.addEventListener('click', () => openViewer(img.currentSrc || img.src, m));
     return img;
   }
   let playing = null;       // only one voice note plays at a time
@@ -703,6 +723,7 @@
       if (m.kind === 'sticker' && m.media_path && !m.media_path.startsWith('stickers/' + me.id + '/')) item('Add to my stickers', () => keepSticker(m.media_path));
       item('Reply', () => startReply(m));
       if (m.kind === 'text') item('Copy', () => copyText(m.body));
+      if (m.media_path && m.kind !== 'sticker') item('Download', () => download(m));
       item('Forward', () => openForward(m));
       item(starred.has(m.id) ? 'Remove star' : 'Star', () => toggleStar(m));
       if (m.sender_id === me.id && m.kind === 'text' && Date.now() - new Date(m.created_at).getTime() < EDIT_MS) item('Edit', () => startEdit(m));
@@ -1005,13 +1026,7 @@
     const label = document.createElement('span'); label.textContent = m.body;
     const size = document.createElement('small'); size.textContent = fmtSize(m.file_size);
     label.append(size); b.append(icon, label);
-    b.addEventListener('click', async () => {
-      // always downloaded, never opened as a web page
-      const { data, error } = await sb.storage.from(BUCKET).createSignedUrl(m.media_path, 60, { download: m.body });
-      if (error || !data) { toast('Could not download.'); return; }
-      const a = document.createElement('a'); a.href = data.signedUrl; a.download = m.body; a.rel = 'noopener';
-      document.body.append(a); a.click(); a.remove();
-    });
+    b.addEventListener('click', () => download(m));
     return b;
   }
 

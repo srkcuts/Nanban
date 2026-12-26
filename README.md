@@ -83,3 +83,7 @@ Upload `app.js`, `index.html`, `style.css`, `sw.js`, `README.md`. No SQL change.
 ## Emoji keyboard and animated stickers
 
 Upload `app.js`, `index.html`, `style.css`, `sw.js`, `README.md`. No SQL change. Both phones need the update to see the new stickers.
+
+## Download
+
+Upload `app.js`, `index.html`, `style.css`, `sw.js`, `README.md`. No SQL change.
