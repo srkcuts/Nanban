@@ -15,7 +15,6 @@
   let current = null;       // { id, other }
   let channel = null;
   let shownIds = new Set();
-  let lastDay = '';
 
   // Built-in stickers: drawn by the app, nothing is stored. Message body is "builtin:<id>".
   const BUILTIN = [
@@ -98,6 +97,7 @@
   $('btn-logout').addEventListener('click', async () => {
     // stop alerts for this account on this device (they come back on next login)
     try { const sub = await currentSub(); if (sub) await sb.rpc('delete_push_subscription', { p_endpoint: sub.endpoint }); } catch (_e) { /* ignore */ }
+    try { await sb.rpc('set_presence', { p_online: false }); } catch (_e) { /* ignore */ }
     sb.auth.signOut();
   });
 
@@ -117,6 +117,8 @@
     if (error || !data) { $('login-error').textContent = 'No profile for this account.'; await sb.auth.signOut(); return; }
     me = data;
     $('me-name').textContent = '@' + me.username;
+    startPresence();
+    await sb.rpc('mark_delivered_all');
     await loadList();
     show('v-list');
     startInbox();
@@ -125,13 +127,17 @@
   }
   // Fetch whatever arrived while the app was in the background.
   async function catchUp() {
-    if (!current) { if (!$('v-list').hidden) loadList(); return; }
+    if (!current) { await sb.rpc('mark_delivered_all'); if (!$('v-list').hidden) loadList(); return; }
     const id = current.id;
-    const { data } = await sb.from('messages').select(COLS).eq('conversation_id', id).order('id', { ascending: false }).limit(100);
-    if (current && current.id === id) (data || []).reverse().forEach((m) => addMsg(m));
+    const { data } = await sb.from('messages').select(COLS).eq('conversation_id', id).gt('id', newestId).order('id', { ascending: true }).limit(500);
+    if (!current || current.id !== id) return;
+    (data || []).forEach((m) => addMsg(m));
+    await loadReceipts(id);
   }
   function onSignedOut() {
     stopRec(false);
+    stopPresence();
+    closeOverlays();
     me = null; current = null; urlCache.clear();
     if (channel) { sb.removeChannel(channel); channel = null; }
     if (inbox) { sb.removeChannel(inbox); inbox = null; }
@@ -143,7 +149,7 @@
   // ---------- live inbox + notifications ----------
   let inbox = null;
   let pendingChat = new URLSearchParams(location.search).get('chat');
-  if (pendingChat) history.replaceState(null, '', location.pathname);
+  history.replaceState(null, '', location.pathname);   // start clean so the back button works
   function startInbox() {
     if (inbox) sb.removeChannel(inbox);
     // Row level security means this only delivers messages from my own chats.
@@ -152,6 +158,7 @@
         const m = p.new;
         if (!me || m.sender_id === me.id) return;
         if (current && current.id === m.conversation_id) return;      // that chat is open and updates itself
+        sb.rpc('mark_seen', { p_conv: m.conversation_id, p_upto: m.id, p_read: false }).then(() => {});
         if (!$('v-list').hidden) loadList(); else toast('New message');
       })
       .subscribe();
@@ -226,36 +233,32 @@
 
   // ---------- chat list ----------
   async function loadList() {
-    const { data: convs, error } = await sb.from('conversations').select('id, user_a, user_b');
+    const { data, error } = await sb.rpc('chat_list');
+    if (!me) return;
     const box = $('chat-list');
     box.replaceChildren();
     if (error) { $('list-empty').hidden = false; $('list-empty').textContent = 'Could not load chats.'; return; }
-    $('list-empty').hidden = convs.length > 0;
+    $('list-empty').hidden = data.length > 0;
     $('list-empty').textContent = 'No chats yet. Tap + to start one.';
-    const otherIds = convs.map((c) => (c.user_a === me.id ? c.user_b : c.user_a));
-    const { data: profs } = otherIds.length ? await sb.from('profiles').select('id, username, display_name').in('id', otherIds) : { data: [] };
-    const byId = Object.fromEntries((profs || []).map((p) => [p.id, p]));
-    const rows = await Promise.all(convs.map(async (c) => {
-      const other = byId[c.user_a === me.id ? c.user_b : c.user_a];
-      const { data: last } = await sb.from('messages').select('body, kind, created_at, sender_id').eq('conversation_id', c.id).order('id', { ascending: false }).limit(1);
-      return { c, other, last: last && last[0] };
-    }));
-    rows.sort((a, b) => new Date(b.last ? b.last.created_at : 0) - new Date(a.last ? a.last.created_at : 0));
-    for (const r of rows) {
-      if (!r.other) continue;
+    for (const r of data) {
+      const other = { id: r.other_id, username: r.username, display_name: r.display_name };
+      const unread = Number(r.unread) || 0;
       const btn = document.createElement('button');
-      btn.className = 'item';
-      const av = document.createElement('div'); av.className = 'avatar'; av.textContent = initials(r.other.display_name);
+      btn.className = 'item' + (unread ? ' unread' : '');
+      const av = document.createElement('div'); av.className = 'avatar'; av.textContent = initials(other.display_name);
       const body = document.createElement('div'); body.className = 'body';
       const top = document.createElement('div'); top.className = 'top';
-      const name = document.createElement('span'); name.className = 'name'; name.textContent = r.other.display_name;
-      const time = document.createElement('span'); time.className = 'time'; time.textContent = r.last ? fmtList(r.last.created_at) : '';
+      const name = document.createElement('span'); name.className = 'name'; name.textContent = other.display_name;
+      const time = document.createElement('span'); time.className = 'time'; time.textContent = r.last_at ? fmtList(r.last_at) : '';
       top.append(name, time);
-      const lastEl = document.createElement('div'); lastEl.className = 'last';
-      lastEl.textContent = r.last ? (r.last.sender_id === me.id ? 'You: ' : '') + preview(r.last) : 'Say hi';
-      body.append(top, lastEl);
+      const bottom = document.createElement('div'); bottom.className = 'bottom';
+      const last = document.createElement('div'); last.className = 'last';
+      last.textContent = r.last_at ? (r.last_sender === me.id ? 'You: ' : '') + preview({ kind: r.last_kind, body: r.last_body }) : 'Say hi';
+      bottom.append(last);
+      if (unread) { const b = document.createElement('span'); b.className = 'badge'; b.textContent = unread > 99 ? '99+' : unread; bottom.append(b); }
+      body.append(top, bottom);
       btn.append(av, body);
-      btn.addEventListener('click', () => openChat(r.c.id, r.other));
+      btn.addEventListener('click', () => openChat(r.conversation_id, other));
       box.append(btn);
     }
   }
@@ -276,14 +279,62 @@
   });
 
   // ---------- chat ----------
-  function addDay(iso) {
-    const label = fmtDay(iso);
-    if (label === lastDay) return;
-    lastDay = label;
-    const d = document.createElement('div'); d.className = 'day'; d.textContent = label;
-    $('msgs').append(d);
+  const PAGE = 50;
+  let oldestId = 0, newestId = 0, hasMore = false, loadingOld = false, missed = 0;
+  let theirs = { delivered: 0, read: 0 };   // how far the other person has got
+  let seenSent = 0;                         // newest id I have reported as read
+  const nearBottom = () => { const b = $('msgs'); return b.scrollHeight - b.scrollTop - b.clientHeight < 150; };
+  function toBottom() { $('msgs').scrollTop = $('msgs').scrollHeight; missed = 0; syncDown(); }
+  function syncDown() {
+    $('btn-down').hidden = nearBottom();
+    if ($('btn-down').hidden) missed = 0;
+    $('down-count').hidden = !missed; $('down-count').textContent = missed;
   }
-  const toBottom = () => { $('msgs').scrollTop = $('msgs').scrollHeight; };
+  // Day labels are rebuilt after every change, so older pages slot in correctly.
+  function fixDays() {
+    const box = $('msgs');
+    box.querySelectorAll('.day').forEach((d) => d.remove());
+    let last = '';
+    box.querySelectorAll('.msg').forEach((el) => {
+      const label = fmtDay(el.dataset.at);
+      if (label === last) return;
+      last = label;
+      const d = document.createElement('div'); d.className = 'day'; d.textContent = label;
+      box.insertBefore(d, el);
+    });
+  }
+  function updateTicks() {
+    $('msgs').querySelectorAll('.msg.me').forEach((el) => {
+      const t = el.querySelector('.tick');
+      if (!t) return;
+      const id = Number(el.dataset.id || 0);
+      const state = !id ? 'wait' : id <= theirs.read ? 'read' : id <= theirs.delivered ? 'delivered' : 'sent';
+      t.textContent = state === 'wait' ? '\u25F7' : state === 'sent' ? '\u2713' : '\u2713\u2713';
+      t.className = 'tick ' + state;
+      t.title = state === 'wait' ? 'Sending' : state[0].toUpperCase() + state.slice(1);
+      t.setAttribute('aria-label', t.title);
+    });
+  }
+  function applyReceipt(r) {
+    if (!current || !r || r.user_id !== current.other.id || r.conversation_id !== current.id) return;
+    theirs = { delivered: Math.max(theirs.delivered, Number(r.delivered_id)), read: Math.max(theirs.read, Number(r.read_id)) };
+    updateTicks();
+  }
+  async function loadReceipts(id) {
+    const { data } = await sb.from('receipts').select('conversation_id, user_id, delivered_id, read_id').eq('conversation_id', id);
+    (data || []).forEach(applyReceipt);
+  }
+  function markRead() {
+    if (!current || document.visibilityState !== 'visible' || newestId <= seenSent) return;
+    seenSent = newestId;
+    sb.rpc('mark_seen', { p_conv: current.id, p_upto: newestId, p_read: true }).then(() => {});
+  }
+  $('msgs').addEventListener('scroll', () => { syncDown(); if ($('msgs').scrollTop < 80) loadOlder(); });
+  $('btn-down').addEventListener('click', toBottom);
+  new ResizeObserver(() => { if (stick) toBottom(); }).observe($('msgs'));
+  let stick = true;                         // stay at the bottom while the keyboard or composer resizes
+  $('msgs').addEventListener('scroll', () => { stick = nearBottom(); });
+
   function stickerTile(s) {
     const t = document.createElement('div');
     t.className = 'stk-tile' + (s.round ? ' round' : '');
@@ -293,10 +344,7 @@
   function mediaImg(m) {
     const img = document.createElement('img');
     img.alt = m.kind === 'sticker' ? 'Sticker' : 'Photo';
-    img.addEventListener('load', () => {
-      const box = $('msgs');
-      if (box.scrollHeight - box.scrollTop - box.clientHeight < 500) toBottom();
-    });
+    img.addEventListener('load', () => { if (stick) toBottom(); });
     if (m._localUrl) img.src = m._localUrl;
     else getUrl(m.media_path).then((u) => { if (u) img.src = u; else img.alt = 'Could not load'; });
     if (m.kind === 'image') img.addEventListener('click', () => openViewer(img.currentSrc || img.src));
@@ -330,10 +378,10 @@
     wrap.append(btn, bar, dur);
     return wrap;
   }
-  function addMsg(m, pending) {
+  function addMsg(m, pending, bulk) {
     if (!pending && shownIds.has(m.id)) return;
-    if (!pending) shownIds.add(m.id);
-    addDay(m.created_at);
+    if (!pending) { shownIds.add(m.id); newestId = Math.max(newestId, m.id); }
+    const follow = nearBottom();
     const el = document.createElement('div');
     const kind = m.kind || 'text';
     el.className = 'msg ' + (m.sender_id === me.id ? 'me' : 'them') + (pending ? ' pending' : '') + (kind === 'image' ? ' media' : '') + (kind === 'sticker' ? ' sticker' : '') + (kind === 'voice' ? ' voice' : '');
@@ -345,32 +393,145 @@
       el.append(b ? stickerTile(b) : mediaImg(m));
     }
     const t = document.createElement('time'); t.textContent = fmtTime(m.created_at);
+    if (m.sender_id === me.id) { const k = document.createElement('span'); k.className = 'tick'; t.append(k); }
     el.append(t);
-    $('msgs').append(el);
-    toBottom();
+    el.dataset.at = m.created_at;
+    if (!pending) el.dataset.id = m.id;
+    // keep messages in order: before any newer one, and before ones still being sent
+    const later = pending ? null : [...$('msgs').querySelectorAll('.msg')].find((x) => !x.dataset.id || Number(x.dataset.id) > m.id);
+    $('msgs').insertBefore(el, later || null);
+    if (bulk) return el;                    // the caller fixes days, ticks and scroll once
+    fixDays(); updateTicks();
+    if (follow || m.sender_id === me.id) toBottom(); else { missed += 1; syncDown(); }
     return el;
   }
 
   async function openChat(id, other) {
+    stopRec(false);
     current = { id, other };
-    shownIds = new Set(); lastDay = '';
-    $('msgs').replaceChildren();
+    shownIds = new Set(); oldestId = 0; newestId = 0; hasMore = false; loadingOld = false; missed = 0; seenSent = 0; stick = true;
+    theirs = { delivered: 0, read: 0 };
+    $('msgs').replaceChildren(); $('btn-down').hidden = true;
     $('chat-title').textContent = other.display_name;
     $('chat-avatar').textContent = initials(other.display_name);
     $('msg-input').value = ''; syncComposer();
+    if (!history.state || !history.state.chat) history.pushState({ chat: true }, '');
     show('v-chat');
+    watchStatus();
     if (channel) { sb.removeChannel(channel); channel = null; }
     channel = sb.channel('chat-' + id)
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages', filter: 'conversation_id=eq.' + id },
-        (p) => { if (current && current.id === id) { removePending(p.new); addMsg(p.new); } })
+        (p) => {
+          if (!current || current.id !== id) return;
+          removePending(p.new); addMsg(p.new);
+          if (p.new.sender_id !== me.id) { setTyping(false); markRead(); }
+        })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'receipts', filter: 'conversation_id=eq.' + id }, (p) => applyReceipt(p.new))
+      .on('broadcast', { event: 'typing' }, (p) => { if (p.payload && p.payload.from === other.id) setTyping(true); })
       .subscribe();
-    const { data } = await sb.from('messages').select(COLS).eq('conversation_id', id).order('id', { ascending: false }).limit(100);
+    const { data } = await sb.from('messages').select(COLS).eq('conversation_id', id).order('id', { ascending: false }).limit(PAGE);
     if (!current || current.id !== id) return;
     const list = (data || []).reverse();
     await warmUrls(list.filter((m) => m.media_path).map((m) => m.media_path));
     if (!current || current.id !== id) return;
-    list.forEach((m) => addMsg(m));
+    hasMore = list.length === PAGE;
+    if (list.length) oldestId = list[0].id;
+    list.forEach((m) => addMsg(m, false, true));
+    fixDays(); updateTicks(); toBottom();
+    await loadReceipts(id);
+    markRead();
   }
+  // Scrolling to the top brings in older messages, all the way back to the first one.
+  async function loadOlder() {
+    if (!current || !hasMore || loadingOld) return;
+    const id = current.id;
+    loadingOld = true;
+    const { data, error } = await sb.from('messages').select(COLS).eq('conversation_id', id).lt('id', oldestId).order('id', { ascending: false }).limit(PAGE);
+    if (!current || current.id !== id) return;
+    if (error) { loadingOld = false; return; }
+    const list = (data || []).reverse();
+    await warmUrls(list.filter((m) => m.media_path).map((m) => m.media_path));
+    if (!current || current.id !== id) return;
+    hasMore = list.length === PAGE;
+    if (list.length) {
+      oldestId = list[0].id;
+      const box = $('msgs'), fromBottom = box.scrollHeight - box.scrollTop;
+      box.style.overflowAnchor = 'none';
+      list.forEach((m) => addMsg(m, false, true));
+      fixDays(); updateTicks();
+      box.scrollTop = box.scrollHeight - fromBottom;     // keep the same message under the thumb
+      box.style.overflowAnchor = '';
+    }
+    loadingOld = false;
+  }
+  function closeChat() {
+    stopRec(false);
+    if (playing) playing.pause();
+    current = null;
+    stopStatus();
+    if (channel) { sb.removeChannel(channel); channel = null; }
+    $('stk-modal').hidden = true;
+    show('v-list');
+    loadList();
+  }
+  // Phone back button: close what is on top, then the chat, and only then leave the app.
+  function closeOverlays() {
+    let closed = false;
+    ['viewer', 'stk-modal', 'modal'].forEach((id) => { if (!$(id).hidden) { $(id).hidden = true; closed = true; } });
+    return closed;
+  }
+  window.addEventListener('popstate', () => {
+    if (!me) return;
+    if (closeOverlays()) { if (current) history.pushState({ chat: true }, ''); return; }
+    if (current) closeChat();
+  });
+
+  // ---------- online / last seen / typing ----------
+  let beat = null, statusTimer = null, typingTimer = null, statusText = '', lastTypingSent = 0;
+  const ping = (on) => { if (me) sb.rpc('set_presence', { p_online: on }).then(() => {}); };
+  function startPresence() {
+    stopPresence();
+    ping(document.visibilityState === 'visible');
+    beat = setInterval(() => { if (document.visibilityState === 'visible') ping(true); }, 25000);
+  }
+  function stopPresence() { clearInterval(beat); beat = null; stopStatus(); }
+  function showStatus() { $('chat-status').textContent = typingTimer ? 'typing\u2026' : statusText; }
+  function setTyping(on) {
+    clearTimeout(typingTimer);
+    typingTimer = on ? setTimeout(() => { typingTimer = null; showStatus(); }, 3500) : null;
+    showStatus();
+  }
+  async function refreshStatus() {
+    if (!current || document.visibilityState !== 'visible') return;
+    const who = current.other.id;
+    const { data } = await sb.from('profiles').select('online, last_seen_at').eq('id', who).maybeSingle();
+    if (!current || current.other.id !== who) return;
+    const at = data && data.last_seen_at;
+    if (!at) statusText = '';
+    else if (data.online && Date.now() - new Date(at).getTime() < 60000) statusText = 'online';
+    else {
+      const day = fmtDay(at);
+      statusText = 'last seen ' + (day === 'Today' || day === 'Yesterday' ? day.toLowerCase() : day) + ' at ' + fmtTime(at);
+    }
+    showStatus();
+  }
+  function watchStatus() {
+    stopStatus();
+    refreshStatus();
+    statusTimer = setInterval(refreshStatus, 15000);
+  }
+  function stopStatus() {
+    clearInterval(statusTimer); clearTimeout(typingTimer);
+    statusTimer = null; typingTimer = null; statusText = ''; showStatus();
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (!me) return;
+    const visible = document.visibilityState === 'visible';
+    ping(visible);
+    if (!visible) return;
+    catchUp().then(markRead);
+    refreshStatus();
+  });
   function removePending(m) {
     if (m.sender_id !== me.id) return;
     const p = $('msgs').querySelector('.msg.pending');
@@ -387,7 +548,7 @@
     const { data, error } = await sb.from('messages').insert({ conversation_id: conv, ...row }).select(COLS).single();
     if (error) return fail();
     if (temp) temp.remove();
-    if (current && current.id === conv) addMsg(data);
+    if (current && current.id === conv) { addMsg(data); fixDays(); }
     return true;
   }
 
@@ -397,13 +558,28 @@
     if (!body || !current) return;
     $('msg-input').value = '';
     syncComposer();
+    lastTypingSent = 0;
     sendRow({ kind: 'text', body });
   });
   function syncComposer() {
-    const has = $('msg-input').value.trim().length > 0;
+    const box = $('msg-input');
+    const has = box.value.trim().length > 0;
     $('btn-send').hidden = !has; $('btn-mic').hidden = has;
+    box.style.height = '';
+    if (box.value && box.scrollHeight) box.style.height = Math.min(132, box.scrollHeight + 2) + 'px';
   }
-  $('msg-input').addEventListener('input', syncComposer);
+  $('msg-input').addEventListener('input', () => {
+    syncComposer();
+    if (channel && current && $('msg-input').value && Date.now() - lastTypingSent > 2000) {
+      lastTypingSent = Date.now();
+      channel.send({ type: 'broadcast', event: 'typing', payload: { from: me.id } });
+    }
+  });
+  // Computer: Enter sends, Shift+Enter makes a new line. Phone: Enter makes a new line.
+  $('msg-input').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && matchMedia('(pointer: fine)').matches) { e.preventDefault(); $('send-form').requestSubmit(); }
+  });
+  $('btn-send').addEventListener('pointerdown', (e) => e.preventDefault());   // keeps the phone keyboard open
 
   // ---------- voice notes ----------
   const MAX_REC_MS = 180000;
@@ -546,14 +722,7 @@
     stkEdit = false; renderStickers();
   });
 
-  $('btn-back').addEventListener('click', async () => {
-    stopRec(false);
-    if (playing) playing.pause();
-    current = null;
-    if (channel) { sb.removeChannel(channel); channel = null; }
-    await loadList();
-    show('v-list');
-  });
+  $('btn-back').addEventListener('click', () => { if (history.state && history.state.chat) history.back(); else closeChat(); });
 
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();

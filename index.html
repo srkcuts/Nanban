@@ -43,14 +43,17 @@
     <header class="bar">
       <button id="btn-back" class="icon-btn" aria-label="Back">&#8249;</button>
       <div class="avatar" id="chat-avatar"></div>
-      <h2 id="chat-title"></h2>
+      <div class="who"><h2 id="chat-title"></h2><p id="chat-status" aria-live="polite"></p></div>
     </header>
-    <div id="msgs" class="msgs" aria-live="polite"></div>
+    <div class="msgs-wrap">
+      <div id="msgs" class="msgs" aria-live="polite"></div>
+      <button type="button" id="btn-down" class="down" aria-label="Go to latest message" hidden>&#8595;<span id="down-count" hidden></span></button>
+    </div>
     <form id="send-form" class="composer">
       <button type="button" id="btn-photo" class="icon-btn flat" aria-label="Send photo">
         <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="9" cy="11" r="2"/><path d="M21 16l-5-5-8 8"/></svg>
       </button>
-      <input id="msg-input" autocomplete="off" placeholder="Message" aria-label="Message" maxlength="4000">
+      <textarea id="msg-input" rows="1" autocomplete="off" placeholder="Message" aria-label="Message" maxlength="4000"></textarea>
       <button type="button" id="btn-sticker" class="icon-btn flat" aria-label="Stickers">
         <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 0-8 8h1a7 7 0 0 0 7-7z"/><path d="M20 13c-4 0-7 3-7 7"/><path d="M9 10h.01M15 10h.01M8.5 14c1.5 1.5 3.5 1.5 5 0"/></svg>
       </button>

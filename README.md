@@ -48,3 +48,11 @@ How it works: when the message box is empty the gold button is a mic. Tap it to 
 5. Upload changed files to GitHub, hard refresh, tap "Enable notifications".
 
 Never commit the VAPID private key or webhook secret.
+
+## Set 1: ticks, typing, online, unread count, older messages
+
+1. Supabase SQL Editor: run `sql/set1.sql` once (before uploading the app files).
+2. Upload `app.js`, `index.html`, `style.css`, `sw.js`, `README.md` and `sql/set1.sql`.
+3. Close and reopen the app on every phone.
+
+Users who have chats can no longer be deleted in the dashboard, so history is never lost. The push function is deployed as `clever-worker`.
