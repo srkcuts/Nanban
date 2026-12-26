@@ -87,3 +87,7 @@ Upload `app.js`, `index.html`, `style.css`, `sw.js`, `README.md`. No SQL change.
 ## Download
 
 Upload `app.js`, `index.html`, `style.css`, `sw.js`, `README.md`. No SQL change.
+
+## Fixed header and message box
+
+Upload `app.js`, `index.html`, `style.css`, `sw.js`, `README.md`. No SQL change.

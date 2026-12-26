@@ -208,6 +208,7 @@
     if (o) openChat(id, o);
   }
   if ('serviceWorker' in navigator) {
+
     navigator.serviceWorker.addEventListener('message', (e) => { if (e.data && e.data.type === 'open-chat') openChatById(e.data.id); });
   }
 
@@ -1392,4 +1393,18 @@
   $('btn-back').addEventListener('click', () => { if (history.state && history.state.chat) history.back(); else closeChat(); });
 
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+
+  // ---------- keep the screen still when the phone keyboard opens ----------
+  // Some phones (iPhone) slide the whole page up instead of shrinking it.
+  const vv = window.visualViewport;
+  if (vv) {
+    const fit = () => {
+      if (vv.scale > 1.01) return;                 // the user is pinch-zooming
+      document.documentElement.style.setProperty('--app-h', Math.round(vv.height) + 'px');
+      window.scrollTo(0, 0);
+    };
+    vv.addEventListener('resize', fit);
+    vv.addEventListener('scroll', fit);
+    fit();
+  }
 })();

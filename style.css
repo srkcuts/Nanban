@@ -304,3 +304,10 @@ input,.composer textarea{color:var(--text)}
 @media (prefers-reduced-motion: reduce){.stk-anim b{animation:none!important}}
 
 .viewer #viewer-save{right:68px;display:flex;align-items:center;justify-content:center}
+
+/* ---- header and message box stay put; only the middle scrolls ---- */
+html,body{overflow:hidden;overscroll-behavior:none}
+#app{position:fixed;top:0;left:0;right:0;height:var(--app-h,100dvh)}
+.bar,.find,.composer,.ctx,.kbd{flex-shrink:0}
+.msgs,.list,.kbd-body{overscroll-behavior:contain}
+#v-login{overflow-y:auto}
