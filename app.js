@@ -179,12 +179,28 @@
     const { error } = await sb.rpc('save_push_subscription', { p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth });
     return !error;
   }
+  // A registration made with an older VAPID key can never receive pushes: replace it.
+  function sameKey(sub) {
+    const old = sub.options && sub.options.applicationServerKey;
+    if (!old) return true;
+    const a = new Uint8Array(old), b = keyBytes(VAPID_PUBLIC_KEY);
+    return a.length === b.length && a.every((v, i) => v === b[i]);
+  }
+  async function renewSub(sub) {
+    try {
+      await sb.rpc('delete_push_subscription', { p_endpoint: sub.endpoint });
+      await sub.unsubscribe();
+      const reg = await navigator.serviceWorker.ready;
+      return await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(VAPID_PUBLIC_KEY) });
+    } catch (_e) { return null; }      // the button then shows "Enable notifications"
+  }
   async function refreshNotifBtn() {
     const b = $('btn-notif');
     b.hidden = false; b.disabled = false; b.dataset.on = '';
     if (!pushSupported) { b.textContent = 'Notifications need the installed app'; b.disabled = true; return; }
     if (Notification.permission === 'denied') { b.textContent = 'Notifications blocked'; b.disabled = true; return; }
-    const sub = await currentSub();
+    let sub = await currentSub();
+    if (Notification.permission === 'granted' && sub && !sameKey(sub)) sub = await renewSub(sub);
     if (Notification.permission === 'granted' && sub) {
       b.textContent = 'Notifications on'; b.dataset.on = '1';
       saveSub(sub);                                   // re-link this device to whoever is signed in now
