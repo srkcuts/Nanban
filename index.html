@@ -36,7 +36,7 @@
     </header>
     <div id="chat-list" class="list"></div>
     <p id="list-empty" class="muted center" hidden>No chats yet. Tap + to start one.</p>
-    <footer class="foot"><span id="me-name" class="muted"></span><button id="btn-notif" class="link" hidden>Enable notifications</button><button id="btn-logout" class="link">Logout</button></footer>
+    <footer class="foot"><span id="me-name" class="muted"></span><button id="btn-stars" class="link">&#9733; Starred</button><button id="btn-notif" class="link" hidden>Enable notifications</button><button id="btn-logout" class="link">Logout</button></footer>
   </section>
 
   <section id="v-chat" class="view" hidden>
@@ -48,6 +48,10 @@
     <div class="msgs-wrap">
       <div id="msgs" class="msgs" aria-live="polite"></div>
       <button type="button" id="btn-down" class="down" aria-label="Go to latest message" hidden>&#8595;<span id="down-count" hidden></span></button>
+    </div>
+    <div id="ctx-bar" class="ctx" hidden>
+      <div class="ctx-text"><strong id="ctx-title"></strong><span id="ctx-preview"></span></div>
+      <button type="button" id="ctx-close" class="icon-btn flat" aria-label="Cancel">&#215;</button>
     </div>
     <form id="send-form" class="composer">
       <button type="button" id="btn-photo" class="icon-btn flat" aria-label="Send photo">
@@ -101,6 +105,20 @@
         <button type="button" id="stk-add" class="btn ghost">Add sticker</button>
         <button type="button" id="stk-edit" class="btn ghost">Edit</button>
       </div>
+    </div>
+  </div>
+
+  <div id="act-modal" class="modal" hidden>
+    <div class="sheet acts">
+      <div id="act-emoji" class="emoji-row"></div>
+      <div id="act-list" class="act-list"></div>
+    </div>
+  </div>
+
+  <div id="pick-modal" class="modal" hidden>
+    <div class="sheet pick">
+      <div class="stk-head"><h2 id="pick-title"></h2><button type="button" id="pick-close" class="link">Close</button></div>
+      <div id="pick-list" class="act-list"></div>
     </div>
   </div>
 

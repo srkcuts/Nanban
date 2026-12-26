@@ -56,3 +56,12 @@ Never commit the VAPID private key or webhook secret.
 3. Close and reopen the app on every phone.
 
 Users who have chats can no longer be deleted in the dashboard, so history is never lost. The push function is deployed as `clever-worker`.
+
+## Set 2: reply, forward, edit, delete, reactions, stars
+
+1. Supabase SQL Editor: run `sql/set2.sql` once (after set1.sql, before uploading the app files).
+2. Upload `app.js`, `index.html`, `style.css`, `sw.js`, `README.md` and `sql/set2.sql`.
+3. Close and reopen the app on every phone.
+
+Hold a message (computer: right click) for actions, swipe right to reply. Edit works for 15 minutes.
+Originals of edited and deleted messages stay in the `message_archive` table (Supabase dashboard only).
