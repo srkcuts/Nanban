@@ -91,3 +91,18 @@ Upload `app.js`, `index.html`, `style.css`, `sw.js`, `README.md`. No SQL change.
 ## Fixed header and message box
 
 Upload `app.js`, `index.html`, `style.css`, `sw.js`, `README.md`. No SQL change.
+
+## Set 4: calls, pin / mute / archive, shared media, app lock, several photos
+
+1. Supabase > SQL Editor: run `sql/set4.sql` once (before uploading the app).
+2. Upload `app.js`, `index.html`, `style.css`, `sw.js`, `README.md`, `sql/set4.sql`.
+
+### Calls on mobile data (TURN, optional)
+Calls go directly between the two phones. Some mobile networks block that; the call then fails with
+"Could not connect". A relay (TURN) server fixes it, for example the free Open Relay plan at metered.ca.
+Save its ICE server list (never commit it to GitHub) with this in the SQL Editor:
+
+```sql
+insert into private_settings (key, value) values ('ice_servers', '[{"urls":"turn:HOST:443","username":"USER","credential":"PASSWORD"}]')
+on conflict (key) do update set value = excluded.value;
+```
