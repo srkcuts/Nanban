@@ -329,24 +329,37 @@ html,body{overflow:hidden;overscroll-behavior:none}
 .lock .logo{width:72px;height:72px;margin:0 auto 14px;display:block}
 .lock input{text-align:center;font-size:24px;letter-spacing:8px;margin-top:16px}
 /* ---- calls ---- */
-.call{position:absolute;inset:0;z-index:30;background:#0b0b0c;color:#f4f1e8;display:flex;flex-direction:column;justify-content:space-between;align-items:center;padding:max(48px,env(safe-area-inset-top)) 16px max(28px,env(safe-area-inset-bottom))}
-.call-who{position:relative;text-align:center;text-shadow:0 1px 6px #000}
-.call-who h2{font-size:24px}
-.call-who p{margin:6px 0 0;color:#cfc9b8;font-variant-numeric:tabular-nums}
-.call-who .avatar{margin-bottom:16px}
+.call{position:absolute;inset:0;z-index:30;overflow:hidden;background:radial-gradient(120% 70% at 50% 18%,#3a3013 0%,#161309 55%,#0a0906 100%);color:#f6f2e6;display:flex;flex-direction:column;justify-content:space-between;align-items:center;padding:max(36px,env(safe-area-inset-top)) 16px max(20px,env(safe-area-inset-bottom))}
+.call-who{position:relative;z-index:1;text-align:center;max-width:100%}
+.call-who h2{font-size:28px;margin:0;overflow-wrap:anywhere}
+.call-who p{margin:8px 0 0;color:#cfc7ae;font-size:16px;font-variant-numeric:tabular-nums}
+#call-kind{margin:0 0 34px;font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:#d9bd5c}
+.ring{position:relative;width:132px;height:132px;margin:0 auto 22px}
+.ring::before,.ring::after{content:"";position:absolute;inset:0;border-radius:50%;border:2px solid #d4af37;opacity:0;animation:ring 2.4s ease-out infinite}
+.ring::after{animation-delay:1.2s}
+.call.live .ring::before,.call.live .ring::after{display:none}
+@keyframes ring{from{transform:scale(1);opacity:.7}to{transform:scale(1.55);opacity:0}}
+@media (prefers-reduced-motion:reduce){.ring::before,.ring::after{animation:none}}
+.call .ring .avatar{width:132px;height:132px;font-size:42px;margin:0}
 #call-remote{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;pointer-events:none}
-#call-local{position:absolute;right:14px;top:max(14px,env(safe-area-inset-top));width:96px;height:132px;object-fit:cover;border-radius:14px;background:#000;transform:scaleX(-1);display:none;z-index:1}
+#call-local{position:absolute;right:14px;bottom:calc(max(20px,env(safe-area-inset-bottom)) + 122px);width:100px;height:140px;object-fit:cover;border-radius:16px;border:1px solid rgba(255,255,255,.35);box-shadow:0 6px 20px rgba(0,0,0,.45);background:#000;transform:scaleX(-1);display:none;z-index:1}
 .call.video #call-local.on{display:block}
 #call-local.back{transform:none}
-.call .avatar{text-shadow:none}
 .call.video.live #call-remote{opacity:1}
-.call.video.live .call-who .avatar,.call.video.live .call-who h2{display:none}
-.call-btns{position:relative;display:flex;gap:18px;justify-content:center;flex-wrap:wrap}
-.cbtn{width:68px;height:68px;border-radius:50%;border:0;background:rgba(255,255,255,.18);color:#fff;font-size:13px;font-weight:600;line-height:1.15}
-.cbtn.on{background:#fff;color:#14120a}
-.cbtn.red{background:#d93025}
-.cbtn.green{background:#1e8e3e}
-#call-incoming{gap:64px}
+.call.video.live .ring,.call.video.live #call-kind,.call.video.live .call-who h2{display:none}
+.call.video.live .call-who p{display:inline-block;background:rgba(0,0,0,.5);color:#fff;border-radius:20px;padding:5px 16px}
+.call-btns{position:relative;z-index:2;display:flex;width:100%;max-width:400px;justify-content:space-evenly;align-items:flex-start}
+#call-controls{background:rgba(20,18,12,.72);border:1px solid rgba(255,255,255,.1);border-radius:30px;padding:16px 6px 12px}
+#call-incoming{justify-content:space-between;padding:0 28px 12px}
+.cbtn{flex:1;min-width:0;max-width:88px;display:flex;flex-direction:column;align-items:center;gap:8px;border:0;background:none;padding:0;color:#e9e3d0;font-size:12px;font-weight:600}
+.cbtn[hidden]{display:none}
+.cbtn i{width:54px;height:54px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.14);color:#fff}
+.cbtn:active i{transform:scale(.93)}
+.cbtn.on i{background:#f6f2e6;color:#14120a}
+.cbtn.red i{background:#e5392f}
+.cbtn.green i{background:#1f9d4c}
+#call-incoming .cbtn{flex:0 0 auto;font-size:14px}
+#call-incoming .cbtn i{width:68px;height:68px}
 #v-chat .bar{gap:4px}
 
 /* ---- storage meter ---- */
@@ -355,6 +368,4 @@ html,body{overflow:hidden;overscroll-behavior:none}
 .meter-bar div{height:100%;background:var(--gold)}
 .meter.full .meter-bar div{background:var(--danger)}
 
-.call-btns{gap:12px}
-.cbtn{width:64px;height:64px}
 #call-dim{position:absolute;inset:0;z-index:5;border:0;background:#000;color:#6b675c;font-size:14px;line-height:1.6;padding:24px;touch-action:manipulation}

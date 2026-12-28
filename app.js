@@ -1644,6 +1644,7 @@
   function callStatus(text) { $('call-status').textContent = text; }
   function showCall(c, incoming) {
     $('call-name').textContent = c.other.display_name;
+    $('call-kind').textContent = 'Nanban ' + (c.video ? 'video' : 'voice') + ' call';
     setAvatar($('call-avatar'), c.other.display_name, c.other.avatar_path);
     $('call').classList.toggle('video', c.video);
     $('call').classList.remove('live');
