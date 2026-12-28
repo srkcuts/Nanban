@@ -106,3 +106,11 @@ Save its ICE server list (never commit it to GitHub) with this in the SQL Editor
 insert into private_settings (key, value) values ('ice_servers', '[{"urls":"turn:HOST:443","username":"USER","credential":"PASSWORD"}]')
 on conflict (key) do update set value = excluded.value;
 ```
+
+## Set 5: storage meter and folder backup
+
+1. Supabase > SQL Editor: run `sql/set5.sql` once (before uploading the app).
+2. Upload `app.js`, `index.html`, `style.css`, `sw.js`, `README.md`, `sql/set5.sql`.
+
+Full backup: on a computer, open the site in Chrome or Edge, log in, Settings > Storage and backup >
+Back up everything to a folder. Choose the same folder each time. Do not put that folder inside the repo.

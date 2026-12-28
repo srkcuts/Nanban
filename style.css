@@ -348,3 +348,9 @@ html,body{overflow:hidden;overscroll-behavior:none}
 .cbtn.green{background:#1e8e3e}
 #call-incoming{gap:64px}
 #v-chat .bar{gap:4px}
+
+/* ---- storage meter ---- */
+.meter p{margin:10px 0 6px;font-size:14px}
+.meter-bar{height:10px;border-radius:5px;background:var(--surface2);overflow:hidden}
+.meter-bar div{height:100%;background:var(--gold)}
+.meter.full .meter-bar div{background:var(--danger)}

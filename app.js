@@ -151,6 +151,7 @@
     show('v-list');
     startInbox();
     startCallInbox();
+    setTimeout(remindBackup, 4000);
     refreshNotifBtn();
     if (pendingChat) { const id = pendingChat; pendingChat = null; openChatById(id); }
   }
@@ -1835,6 +1836,132 @@
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkRinging(); });
   // closing the app hangs up
   window.addEventListener('pagehide', () => { if (call && call.answered) endCall('ended'); });
+
+  // ---------- storage meter ----------
+  const DB_LIMIT = 500 * 1048576, FILE_LIMIT = 1024 * 1048576;     // Supabase Free plan
+  const BACKUP_EVERY = 7 * 86400000;
+  const canFolder = () => typeof window.showDirectoryPicker === 'function';
+  async function usage() {
+    const { data, error } = await sb.rpc('storage_usage');
+    const row = Array.isArray(data) ? data[0] : data;
+    return error || !row ? null : row;
+  }
+  function meter(label, used, limit) {
+    const pct = Math.min(100, used * 100 / limit);
+    const box = document.createElement('div'); box.className = 'meter' + (pct >= 80 ? ' full' : '');
+    const mb = (n) => (n < 1048576 ? (n ? '<1' : '0') : Math.round(n / 1048576)) + ' MB';
+    const bar = document.createElement('div'); bar.className = 'meter-bar';
+    bar.setAttribute('role', 'progressbar'); bar.setAttribute('aria-label', label); bar.setAttribute('aria-valuenow', Math.round(pct)); bar.setAttribute('aria-valuemin', 0); bar.setAttribute('aria-valuemax', 100);
+    const fill = document.createElement('div'); fill.style.width = Math.max(used ? 1 : 0, pct) + '%'; bar.append(fill);
+    box.append(line(label + ': ' + mb(used) + ' of ' + mb(limit) + ' (' + Math.round(pct) + '%)'), bar);
+    return box;
+  }
+  async function openStorage() {
+    const body = openInfo('Storage and backup');
+    body.append(line('Loading\u2026', 'muted'));
+    const u = await usage();
+    if ($('info-title').textContent !== 'Storage and backup' || $('info-modal').hidden) return;
+    body.replaceChildren();
+    if (u) {
+      body.append(meter('Messages (database)', Number(u.db_bytes), DB_LIMIT), meter('Photos and files', Number(u.file_bytes), FILE_LIMIT),
+        line(u.last_backup ? 'Last full backup: ' + fmtDay(u.last_backup) : 'No full backup yet.', 'label'));
+    } else body.append(line('Could not read the storage size. Has set5.sql been run?', 'error'));
+    if (canFolder()) body.append(line('Choose the same folder every time: only new photos and files are downloaded.', 'muted'), rows(button('Back up everything to a folder', folderBackup)), line('', 'muted backup-progress'));
+    else body.append(line('For a full backup with photos, open Nanban on a computer (Chrome or Edge), log in, and come to this screen.', 'muted'));
+  }
+  $('btn-storage').addEventListener('click', () => { closeSettings(); openStorage(); });
+  async function remindBackup() {
+    const u = await usage();
+    if (!u || !me) return;
+    if (Number(u.db_bytes) > DB_LIMIT * 0.8 || Number(u.file_bytes) > FILE_LIMIT * 0.8) toast('Storage is almost full. See Settings > Storage and backup.');
+    else if (!u.last_backup || Date.now() - new Date(u.last_backup).getTime() > BACKUP_EVERY) toast('Backup is due. See Settings > Storage and backup.');
+  }
+
+  // ---------- full backup into a folder on a computer ----------
+  const safeName = (s) => String(s).replace(/[^\p{L}\p{M}\p{N} _-]/gu, '').trim().slice(0, 40) || 'chat';
+  const RISKY = /^(html?|xhtml|svg|xml|js|mjs|bat|cmd|ps1|vbs|exe|msi|scr|lnk|hta|jar)$/;   // saved with .txt added, so nothing runs by accident
+  const mediaName = (m) => { const e = extOf(m.media_path); return m.id + '.' + e + (RISKY.test(e) ? '.txt' : ''); };
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  async function writeFile(dir, name, data) {
+    const w = await (await dir.getFileHandle(name, { create: true })).createWritable();
+    await w.write(data);
+    await w.close();                              // the old copy is replaced only when this succeeds
+  }
+  async function readOld(dir) {
+    let text;
+    try { text = await (await (await dir.getFileHandle('messages.json')).getFile()).text(); } catch (e) { if (e.name === 'NotFoundError') return []; throw e; }
+    return JSON.parse(text);                      // a damaged file stops the backup instead of being overwritten
+  }
+  async function haveFile(dir, name) {
+    try { return (await (await dir.getFileHandle(name)).getFile()).size > 0; } catch (_e) { return false; }
+  }
+  function chatPage(title, list) {
+    const out = ['<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">',
+      '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src \'self\' file:; media-src \'self\' file:; style-src \'unsafe-inline\'">',
+      '<title>' + esc(title) + '</title><style>body{font:15px system-ui;max-width:640px;margin:auto;padding:16px;background:#f3eee1;color:#1d1b16}div{background:#fff;border-radius:12px;padding:8px 12px;margin:6px 15% 6px 0;white-space:pre-wrap;overflow-wrap:anywhere}div.me{background:#fbe9a9;margin:6px 0 6px 15%}small{display:block;color:#6f695b;font-size:11px}img,video{display:block;max-width:100%;max-height:420px}</style>',
+      '<h2>' + esc(title) + '</h2>'];
+    for (const m of list) {
+      let what;
+      const src = m.file ? 'media/' + encodeURIComponent(m.file) : '';
+      if (m.deleted_at) what = '<i>This message was deleted</i>';
+      else if (m.kind === 'text') what = esc(m.body);
+      else if (!src) what = m.kind === 'sticker' ? '[Sticker]' : '<i>[' + esc(m.kind) + ': file could not be saved]</i> ' + esc(m.body);
+      else if (m.kind === 'image' || m.kind === 'sticker') what = '<img src="' + src + '" alt="' + esc(m.kind) + '" loading="lazy">' + esc(m.body);
+      else if (m.kind === 'voice') what = '<audio controls preload="none" src="' + src + '"></audio>';
+      else if (m.kind === 'video') what = '<video controls preload="none" src="' + src + '"></video>' + esc(m.body);
+      else what = '<a href="' + src + '" download>' + esc(m.body) + '</a>';
+      out.push('<div' + (m.mine ? ' class="me"' : '') + '><small>' + esc(m.from) + ' \u00b7 ' + esc(new Date(m.created_at).toLocaleString()) + '</small>' + what + '</div>');
+    }
+    return out.join('\n');
+  }
+  let folderBusy = false;
+  async function folderBackup() {
+    if (folderBusy) return;
+    let root;
+    try { root = await window.showDirectoryPicker({ id: 'nanban', mode: 'readwrite' }); } catch (_e) { return; }   // cancelled
+    folderBusy = true;
+    const say = (t) => { const p = $('info-body').querySelector('.backup-progress'); if (p) p.textContent = t; };
+    let saved = 0, failed = 0;
+    try {
+      const base = await root.getDirectoryHandle('Nanban backup', { create: true });
+      const { data: chats, error } = await sb.rpc('chat_list');
+      if (error) throw error;
+      for (const c of chats) {
+        const dir = await base.getDirectoryHandle(safeName(c.display_name) + ' ' + c.conversation_id.slice(0, 8), { create: true });
+        const media = await dir.getDirectoryHandle('media', { create: true });
+        // start from the last backup, so nothing already saved here can disappear
+        const all = new Map((await readOld(dir)).map((m) => [m.id, m]));
+        let after = 0;
+        for (;;) {
+          const { data, error: e2 } = await sb.from('messages').select(COLS).eq('conversation_id', c.conversation_id).gt('id', after).order('id', { ascending: true }).limit(500);
+          if (e2) throw e2;
+          if (!data.length) break;
+          for (const m of data) {
+            const old = all.get(m.id);
+            all.set(m.id, { ...m, mine: m.sender_id === me.id, from: m.sender_id === me.id ? me.display_name : c.display_name, file: old && old.file });
+          }
+          after = data[data.length - 1].id;
+          say(c.display_name + ': ' + all.size + ' messages\u2026');
+        }
+        const list = [...all.values()].sort((a, b) => a.id - b.id);
+        for (const m of list) {
+          if (!m.media_path || m.deleted_at) continue;
+          const name = mediaName(m);
+          if (await haveFile(media, name)) { m.file = name; continue; }
+          say(c.display_name + ': saving file ' + (saved + failed + 1) + '\u2026');
+          const { data: blob, error: e3 } = await sb.storage.from(BUCKET).download(m.media_path);
+          if (e3 || !blob) { failed++; continue; }
+          await writeFile(media, name, blob);
+          m.file = name; saved++;
+        }
+        await writeFile(dir, 'messages.json', JSON.stringify(list));
+        await writeFile(dir, 'chat.html', chatPage('Chat with ' + c.display_name, list));
+      }
+      if (!failed) await sb.rpc('backup_done');
+      say(failed ? 'Saved, but ' + failed + ' file(s) failed. Run it again.' : 'Done. ' + saved + ' new file(s) saved in "Nanban backup". Open chat.html to read.');
+    } catch (_e) { say('Backup stopped. Check the internet and the folder, then try again.'); }
+    folderBusy = false;
+  }
 
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
