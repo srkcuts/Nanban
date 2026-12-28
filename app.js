@@ -1651,13 +1651,61 @@
     $('call-controls').hidden = incoming;
     $('call-cam').hidden = $('call-flip').hidden = !c.video;
     $('call-mute').classList.remove('on'); $('call-cam').classList.remove('on');
+    $('call-speaker').hidden = true; $('call-speaker').classList.remove('on');
     $('call').hidden = false;
   }
   async function getMedia(video) {
     if (!navigator.mediaDevices || !window.RTCPeerConnection) throw new Error('unsupported');
     return navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: video ? { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } } : false });
   }
+  // Earpiece or loudspeaker. A web page cannot choose the output directly, but Chrome on Android lists
+  // "Headset earpiece" and "Speakerphone" as microphones, and the sound follows the one in use.
+  async function routes() {
+    const mics = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput');
+    const find = (re) => mics.find((d) => re.test(d.label));
+    const r = { ear: find(/earpiece/i), speaker: find(/speakerphone/i) };
+    // with a headset plugged in or paired, leave the sound where the phone puts it
+    return r.ear && r.speaker && !find(/wired headset|bluetooth|usb/i) ? r : null;
+  }
+  async function setRoute(c, want) {
+    let r = null;
+    try { r = await routes(); } catch (_e) { /* no choice on this device */ }
+    if (!r || call !== c || c.switching) return;
+    c.switching = true;
+    const old = c.stream.getAudioTracks()[0];
+    const open = async (extra) => (await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, ...extra } })).getAudioTracks()[0];
+    const chosen = { deviceId: { exact: r[want].deviceId } };
+    let next = null;
+    try { next = await open(chosen); }
+    catch (_e) {
+      old.stop();                                    // some phones allow only one microphone open at a time
+      try { next = await open(chosen); } catch (_e2) { want = c.route; toast('Could not switch the speaker.'); try { next = await open({}); } catch (_e3) { /* handled below */ } }
+    }
+    c.switching = false;
+    if (!next) { if (call === c) { toast('The microphone stopped.'); endCall('ended'); } return; }
+    if (call !== c) { next.stop(); return; }
+    next.enabled = !$('call-mute').classList.contains('on');
+    c.stream.removeTrack(old); c.stream.addTrack(next);
+    const sender = c.pc && c.pc.getSenders().find((s) => s.track === old || (s.track && s.track.kind === 'audio'));
+    if (sender) await sender.replaceTrack(next);
+    old.stop();
+    c.route = want;
+    $('call-speaker').hidden = false;
+    $('call-speaker').classList.toggle('on', want === 'speaker');
+    dimSoon();
+  }
+  // Held to the ear, a cheek can press buttons (a web page cannot switch the screen off), so cover them.
+  let dimTimer = null, lastTap = 0;
+  function dimSoon() {
+    clearTimeout(dimTimer);
+    $('call-dim').hidden = true;
+    const c = call;
+    if (c && c.since && !c.video && c.route === 'ear') dimTimer = setTimeout(() => { if (call === c && c.route === 'ear') $('call-dim').hidden = false; }, 5000);
+  }
+  $('call-dim').addEventListener('pointerup', () => { if (Date.now() - lastTap < 500) dimSoon(); lastTap = Date.now(); });
+  $('call-speaker').addEventListener('click', () => { if (call && call.stream) setRoute(call, call.route === 'speaker' ? 'ear' : 'speaker'); });
   async function makePeer(c) {
+    await setRoute(c, c.video ? 'speaker' : 'ear');
     const pc = new RTCPeerConnection({ iceServers: await iceList() });
     c.pc = pc;
     c.stream.getTracks().forEach((t) => pc.addTrack(t, c.stream));
@@ -1667,7 +1715,7 @@
     pc.addEventListener('connectionstatechange', () => {
       if (call !== c) return;
       const s = pc.connectionState;
-      if (s === 'connected') { clearTimeout(c.lost); clearTimeout(c.ringTimer); stopRing(); if (!c.since) c.since = Date.now(); $('call').classList.add('live'); tick(); }
+      if (s === 'connected') { clearTimeout(c.lost); clearTimeout(c.ringTimer); stopRing(); if (!c.since) c.since = Date.now(); $('call').classList.add('live'); tick(); dimSoon(); }
       else if (s === 'failed') { toast('Could not connect on this network. See the call notes about TURN.'); endCall('ended'); }
       else if (s === 'disconnected') { callStatus('Reconnecting\u2026'); clearTimeout(c.lost); c.lost = setTimeout(() => { if (call === c && pc.connectionState !== 'connected') endCall('ended'); }, 12000); }
     });
@@ -1776,6 +1824,7 @@
     if (!c) return;
     call = null;
     stopRing();
+    clearTimeout(dimTimer); $('call-dim').hidden = true;
     clearTimeout(c.ringTimer); clearTimeout(c.lost); clearInterval(c.poll);
     if (c.stream) c.stream.getTracks().forEach((t) => t.stop());
     if (c.pc) c.pc.close();

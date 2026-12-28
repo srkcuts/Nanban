@@ -114,3 +114,7 @@ on conflict (key) do update set value = excluded.value;
 
 Full backup: on a computer, open the site in Chrome or Edge, log in, Settings > Storage and backup >
 Back up everything to a folder. Choose the same folder each time. Do not put that folder inside the repo.
+
+## Call speaker button
+
+Voice calls start on the earpiece (Android Chrome); tap Speaker for the loudspeaker. iPhone chooses by itself.

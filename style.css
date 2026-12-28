@@ -354,3 +354,7 @@ html,body{overflow:hidden;overscroll-behavior:none}
 .meter-bar{height:10px;border-radius:5px;background:var(--surface2);overflow:hidden}
 .meter-bar div{height:100%;background:var(--gold)}
 .meter.full .meter-bar div{background:var(--danger)}
+
+.call-btns{gap:12px}
+.cbtn{width:64px;height:64px}
+#call-dim{position:absolute;inset:0;z-index:5;border:0;background:#000;color:#6b675c;font-size:14px;line-height:1.6;padding:24px;touch-action:manipulation}
