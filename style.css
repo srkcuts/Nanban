@@ -369,3 +369,12 @@ html,body{overflow:hidden;overscroll-behavior:none}
 .meter.full .meter-bar div{background:var(--danger)}
 
 #call-dim{position:absolute;inset:0;z-index:5;border:0;background:#000;color:#6b675c;font-size:14px;line-height:1.6;padding:24px;touch-action:manipulation}
+
+/* ---- call shrunk to a strip ---- */
+#call-min{position:absolute;left:12px;top:max(14px,env(safe-area-inset-top));z-index:3;width:44px;height:44px;border-radius:50%;border:0;background:rgba(0,0,0,.35);color:#fff;display:flex;align-items:center;justify-content:center}
+#call-min[hidden]{display:none}
+.call.mini{bottom:auto;height:calc(44px + env(safe-area-inset-top));padding:env(safe-area-inset-top) 0 0;background:#1f7a3d;display:block}
+.call.mini>:not(#call-bar):not(#call-remote){display:none!important}
+.call.mini #call-remote{width:1px;height:1px;opacity:0}
+#call-bar{width:100%;height:44px;border:0;background:none;color:#fff;font-weight:600;font-size:14px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;padding:0 12px;font-variant-numeric:tabular-nums}
+#app.oncall>.view{margin-top:calc(44px + env(safe-area-inset-top))}

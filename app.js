@@ -572,6 +572,11 @@
   }
   window.addEventListener('popstate', () => {
     if (!me) return;
+    if (call) {
+      if (!$('call').classList.contains('mini')) { minimize(true); history.pushState(current ? { chat: true } : { call: true }, ''); return; }
+      if (!current && !closeOverlays()) { history.pushState({ call: true }, ''); toast('The call is still on. End it before leaving.'); return; }
+      if (!current) return;
+    }
     if (closeOverlays()) { if (current) history.pushState({ chat: true }, ''); return; }
     if (current) closeChat();
   });
@@ -1641,7 +1646,17 @@
     if (navigator.vibrate) { try { navigator.vibrate(0); } catch (_e) { /* ignore */ } }
     tone = null;
   }
-  function callStatus(text) { $('call-status').textContent = text; }
+  function callStatus(text) { $('call-status').textContent = text; barText(); }
+  // Shrink the call to a strip at the top, so the chat can be used while talking.
+  function barText() { if (call) $('call-bar').textContent = call.other.display_name + ' \u00b7 ' + $('call-status').textContent + ' \u00b7 Tap to return'; }
+  function minimize(on) {
+    $('call').classList.toggle('mini', on);
+    $('app').classList.toggle('oncall', on);
+    $('call-bar').hidden = !on;
+    if (on) { barText(); $('call-dim').hidden = true; clearTimeout(dimTimer); } else dimSoon();
+  }
+  $('call-min').addEventListener('click', () => minimize(true));
+  $('call-bar').addEventListener('click', () => minimize(false));
   function showCall(c, incoming) {
     $('call-name').textContent = c.other.display_name;
     $('call-kind').textContent = 'Nanban ' + (c.video ? 'video' : 'voice') + ' call';
@@ -1653,6 +1668,8 @@
     $('call-cam').hidden = $('call-flip').hidden = !c.video;
     $('call-mute').classList.remove('on'); $('call-cam').classList.remove('on');
     $('call-speaker').hidden = true; $('call-speaker').classList.remove('on');
+    $('call-min').hidden = incoming;
+    minimize(false);
     $('call').hidden = false;
   }
   async function getMedia(video) {
@@ -1701,7 +1718,7 @@
     clearTimeout(dimTimer);
     $('call-dim').hidden = true;
     const c = call;
-    if (c && c.since && !c.video && c.route === 'ear') dimTimer = setTimeout(() => { if (call === c && c.route === 'ear') $('call-dim').hidden = false; }, 5000);
+    if (c && c.since && !c.video && c.route === 'ear' && !$('call').classList.contains('mini')) dimTimer = setTimeout(() => { if (call === c && c.route === 'ear') $('call-dim').hidden = false; }, 5000);
   }
   $('call-dim').addEventListener('pointerup', () => { if (Date.now() - lastTap < 500) dimSoon(); lastTap = Date.now(); });
   $('call-speaker').addEventListener('click', () => { if (call && call.stream) setRoute(call, call.route === 'speaker' ? 'ear' : 'speaker'); });
@@ -1811,6 +1828,7 @@
     if (playing) playing.pause();
     if (document.activeElement) document.activeElement.blur();
     keepAwake();
+    history.pushState({ call: true }, '');     // so the back button stays inside the app
     return call;
   }
 
@@ -1845,7 +1863,7 @@
     const c = call;
     if (!c || c.role !== 'callee' || c.answered) return;
     c.answered = true; stopRing(); clearTimeout(c.ringTimer);
-    $('call-incoming').hidden = true; $('call-controls').hidden = false; callStatus('Connecting\u2026');
+    $('call-incoming').hidden = true; $('call-controls').hidden = false; $('call-min').hidden = false; callStatus('Connecting\u2026');
     try { c.stream = await getMedia(c.video); } catch (_e) { if (call === c) { toast('Allow the microphone' + (c.video ? ' and camera' : '') + ' to answer.'); endCall('declined'); } return; }
     if (call !== c) { c.stream.getTracks().forEach((t) => t.stop()); return; }
     try {
@@ -1903,6 +1921,7 @@
     if (c.stream) c.stream.getTracks().forEach((t) => t.stop());
     if (c.pc) c.pc.close();
     $('call-remote').srcObject = null; $('call-local').srcObject = null; $('call-local').classList.remove('on', 'back');
+    minimize(false);
     $('call').hidden = true;
     // the caller leaves one line about the call in the chat
     if (c.role === 'caller' && c.id && me) {
@@ -1958,7 +1977,7 @@
   });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkRinging(); });
   // closing the app hangs up
-  window.addEventListener('pagehide', () => { if (call && call.answered) endCall('ended'); });
+  window.addEventListener('pagehide', (e) => { if (!e.persisted && call && call.answered) endCall('ended'); });   // only when really closed
 
   // ---------- storage meter ----------
   const DB_LIMIT = 500 * 1048576, FILE_LIMIT = 1024 * 1048576;     // Supabase Free plan
