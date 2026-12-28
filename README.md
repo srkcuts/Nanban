@@ -118,3 +118,17 @@ Back up everything to a folder. Choose the same folder each time. Do not put tha
 ## Call speaker button
 
 Voice calls start on the earpiece (Android Chrome); tap Speaker for the loudspeaker. iPhone chooses by itself.
+
+## Calls that drop
+
+The app now reconnects for up to 45 seconds and keeps the screen on. Between Wi-Fi and mobile data a TURN
+server is usually needed. With a free account at metered.ca, run this once in the SQL Editor with your own
+username and password (never commit them):
+
+```sql
+insert into private_settings (key, value) values ('ice_servers', jsonb_build_array(jsonb_build_object(
+  'urls', jsonb_build_array('turn:global.relay.metered.ca:80', 'turn:global.relay.metered.ca:443',
+                            'turns:global.relay.metered.ca:443?transport=tcp'),
+  'username', 'USERNAME', 'credential', 'PASSWORD'))::text)
+on conflict (key) do update set value = excluded.value;
+```

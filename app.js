@@ -1705,6 +1705,75 @@
   }
   $('call-dim').addEventListener('pointerup', () => { if (Date.now() - lastTap < 500) dimSoon(); lastTap = Date.now(); });
   $('call-speaker').addEventListener('click', () => { if (call && call.stream) setRoute(call, call.route === 'speaker' ? 'ear' : 'speaker'); });
+  // ---- keeping a call alive ----
+  const GIVE_UP_MS = 45000;
+  let wake = null;
+  // A sleeping screen can stop the microphone, so keep the screen on during a call.
+  async function keepAwake() {
+    if (!navigator.wakeLock || !call || document.visibilityState !== 'visible' || (wake && !wake.released)) return;
+    try { const w = await navigator.wakeLock.request('screen'); if (call) wake = w; else w.release(); } catch (_e) { /* battery saver */ }
+  }
+  function letSleep() { if (wake) wake.release().catch(() => {}); wake = null; }
+  document.addEventListener('visibilitychange', keepAwake);
+  // On a weak network the voice matters more than the picture.
+  function limitRates(pc) {
+    pc.getSenders().forEach(async (s) => {
+      if (!s.track) return;
+      try {
+        const p = s.getParameters();
+        if (!p.encodings || !p.encodings.length) return;
+        p.encodings[0].maxBitrate = s.track.kind === 'audio' ? 32000 : 500000;
+        p.encodings[0].networkPriority = s.track.kind === 'audio' ? 'high' : 'low';
+        await s.setParameters(p);
+      } catch (_e) { /* keep the browser's own choice */ }
+    });
+  }
+  // When the network drops or changes (Wi-Fi to mobile data), the two phones find each other again.
+  const note = (c, payload) => { if (c.side) c.side.send({ type: 'broadcast', event: 'ice', payload }); };
+  function sideChannel(c) {
+    c.side = sb.channel('call-' + c.id).on('broadcast', { event: 'ice' }, (m) => onNote(c, m.payload || {})).subscribe();
+  }
+  async function newOffer(c) {
+    if (c.offering || Date.now() - (c.offeredAt || 0) < 5000) return;
+    c.offering = true;
+    try {
+      await c.pc.setLocalDescription(await c.pc.createOffer({ iceRestart: true }));
+      await gathered(c.pc);
+      if (call === c) { c.seq = (c.seq || 0) + 1; c.offeredAt = Date.now(); note(c, { type: 'offer', seq: c.seq, sdp: c.pc.localDescription.sdp }); }
+    } catch (_e) { /* tried again shortly */ }
+    c.offering = false;
+  }
+  async function onNote(c, m) {
+    if (call !== c || !c.pc) return;
+    try {
+      if (c.role === 'caller') {
+        if (m.type === 'ask') await newOffer(c);
+        else if (m.type === 'answer' && m.seq === c.seq && c.pc.signalingState === 'have-local-offer') await c.pc.setRemoteDescription({ type: 'answer', sdp: m.sdp });
+      } else if (m.type === 'offer') {
+        await c.pc.setRemoteDescription({ type: 'offer', sdp: m.sdp });
+        await c.pc.setLocalDescription(await c.pc.createAnswer());
+        await gathered(c.pc);
+        if (call === c) note(c, { type: 'answer', seq: m.seq, sdp: c.pc.localDescription.sdp });
+      }
+    } catch (_e) { /* tried again shortly */ }
+  }
+  function reconnect(c) {
+    clearTimeout(c.lost);
+    if (call !== c || !c.lostAt) return;
+    if (c.role === 'caller') newOffer(c); else note(c, { type: 'ask' });
+    c.lost = setTimeout(() => reconnect(c), 6000);
+  }
+  function found(c) { c.lostAt = 0; clearTimeout(c.lost); clearTimeout(c.giveUp); }
+  function dropped(c, now) {
+    callStatus('Reconnecting\u2026');
+    if (!c.lostAt) {
+      c.lostAt = Date.now();
+      c.giveUp = setTimeout(() => { if (call === c) { toast('Call dropped: the network was lost.'); endCall('ended'); } }, GIVE_UP_MS);
+    }
+    clearTimeout(c.lost);
+    c.lost = setTimeout(() => reconnect(c), now ? 0 : 2500);
+  }
+
   async function makePeer(c) {
     await setRoute(c, c.video ? 'speaker' : 'ear');
     const pc = new RTCPeerConnection({ iceServers: await iceList() });
@@ -1716,9 +1785,9 @@
     pc.addEventListener('connectionstatechange', () => {
       if (call !== c) return;
       const s = pc.connectionState;
-      if (s === 'connected') { clearTimeout(c.lost); clearTimeout(c.ringTimer); stopRing(); if (!c.since) c.since = Date.now(); $('call').classList.add('live'); tick(); dimSoon(); }
-      else if (s === 'failed') { toast('Could not connect on this network. See the call notes about TURN.'); endCall('ended'); }
-      else if (s === 'disconnected') { callStatus('Reconnecting\u2026'); clearTimeout(c.lost); c.lost = setTimeout(() => { if (call === c && pc.connectionState !== 'connected') endCall('ended'); }, 12000); }
+      if (s === 'connected') { found(c); clearTimeout(c.ringTimer); stopRing(); if (!c.since) c.since = Date.now(); $('call').classList.add('live'); tick(); dimSoon(); limitRates(pc); keepAwake(); }
+      else if (s === 'failed' && !c.since) { toast('Could not connect on this network. A TURN server is needed.'); endCall('ended'); }
+      else if (s === 'failed' || s === 'disconnected') dropped(c, s === 'failed');
     });
     return pc;
   }
@@ -1726,6 +1795,7 @@
   // Watch the call row too, in case a live update is missed.
   function watch(c) {
     clearInterval(c.poll);
+    sideChannel(c);
     c.poll = setInterval(async () => {
       tick();
       if (call !== c || !c.id || c.busy) return;
@@ -1740,6 +1810,7 @@
     stopRec(false);
     if (playing) playing.pause();
     if (document.activeElement) document.activeElement.blur();
+    keepAwake();
     return call;
   }
 
@@ -1826,7 +1897,9 @@
     call = null;
     stopRing();
     clearTimeout(dimTimer); $('call-dim').hidden = true;
-    clearTimeout(c.ringTimer); clearTimeout(c.lost); clearInterval(c.poll);
+    clearTimeout(c.ringTimer); clearTimeout(c.lost); clearTimeout(c.giveUp); clearInterval(c.poll);
+    if (c.side) sb.removeChannel(c.side);
+    letSleep();
     if (c.stream) c.stream.getTracks().forEach((t) => t.stop());
     if (c.pc) c.pc.close();
     $('call-remote').srcObject = null; $('call-local').srcObject = null; $('call-local').classList.remove('on', 'back');
