@@ -442,13 +442,30 @@
     wrap.append(btn, bar, dur);
     return wrap;
   }
+  // Put text into an element with web links that can be tapped. Built from text nodes: never parsed as HTML.
+  const LINK = /\b(?:https?:\/\/|www\.)[^\s<>"]+/gi;
+  function linkify(el, value) {
+    let at = 0;
+    for (const found of String(value).matchAll(LINK)) {
+      let url = found[0].replace(/[.,;:!?'*_~]+$/, '');                 // a full stop after a link is not part of it
+      while (/[)\]}]$/.test(url) && url.split(/[([{]/).length < url.split(/[)\]}]/).length) url = url.slice(0, -1);
+      if (/^(https?:\/\/|www\.)$/i.test(url)) continue;
+      const a = document.createElement('a');
+      a.href = /^www\./i.test(url) ? 'https://' + url : url;
+      a.target = '_blank'; a.rel = 'noopener noreferrer'; a.draggable = false; a.textContent = url;
+      el.append(String(value).slice(at, found.index), a);
+      at = found.index + url.length;
+    }
+    el.append(String(value).slice(at));
+    return el;
+  }
   // Fill (or refill, after an edit or delete) the bubble of one message.
   function renderBody(el, m) {
     el.replaceChildren();
     const kind = m.kind || 'text';
     const gone = !!m.deleted_at;
     el.className = 'msg ' + (m.sender_id === me.id ? 'me' : 'them') + (gone ? ' gone' : (kind === 'image' ? ' media' : '') + (kind === 'sticker' ? ' sticker' : '') + (kind === 'voice' ? ' voice' : '') + (kind === 'video' ? ' video' : ''));
-    const text = (value) => { const d = document.createElement('span'); d.className = 'text'; d.textContent = value; return d; };   // textContent only: never parsed as HTML
+    const text = (value) => { const d = document.createElement('span'); d.className = 'text'; return linkify(d, value); };
     if (gone) el.append(text('This message was deleted'));
     else {
       if (m.forwarded) { const f = document.createElement('span'); f.className = 'fwd'; f.textContent = 'Forwarded'; el.append(f); }
