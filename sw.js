@@ -1,18 +1,35 @@
-const CACHE = 'nanban-v19';
+const CACHE = 'nanban-v20';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'config.js', 'vendor/supabase.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/badge.png'];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE && k !== 'nanban-share').map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
+// Something shared to Nanban from another app: keep it for a moment, then open the app.
+async function takeShare(request) {
+  try {
+    const form = await request.formData();
+    const files = form.getAll('files').filter((f) => f && f.size).slice(0, 10);
+    let text = String(form.get('text') || '');
+    const url = String(form.get('url') || ''), title = String(form.get('title') || '');
+    if (url && !text.includes(url)) text = (text ? text + '\n' : '') + url;
+    if (!text && !files.length) text = title;
+    await caches.delete('nanban-share');
+    const box = await caches.open('nanban-share');
+    for (let i = 0; i < files.length; i++) await box.put('share-file-' + i, new Response(files[i]));
+    await box.put('share-meta', new Response(JSON.stringify({ text, at: Date.now(), files: files.map((f) => ({ name: f.name, type: f.type })) })));
+  } catch (_e) { /* open the app anyway */ }
+  return Response.redirect(new URL('./?shared=1', self.registration.scope).href, 303);
+}
 // App files only: network first, cache as offline fallback. Supabase calls are never cached.
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
+  if (e.request.method === 'POST' && url.origin === location.origin && url.pathname.endsWith('/share-target')) { e.respondWith(takeShare(e.request)); return; }
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
   e.respondWith(
-    fetch(e.request).then((res) => {
+    fetch(e.request.url, { cache: 'no-cache' }).then((res) => {
       const copy = res.clone();
       caches.open(CACHE).then((c) => c.put(e.request, copy));
       return res;

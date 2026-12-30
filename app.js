@@ -154,9 +154,12 @@
     setTimeout(remindBackup, 4000);
     refreshNotifBtn();
     if (pendingChat) { const id = pendingChat; pendingChat = null; openChatById(id); }
+    checkShare();
   }
   // Fetch whatever arrived while the app was in the background.
   async function catchUp() {
+    checkShare();
+    if (current) loadPin(current.id);
     checkRinging();
     if (!current) { await sb.rpc('mark_delivered_all'); if (!$('v-list').hidden) loadList(); return; }
     const id = current.id;
@@ -179,6 +182,7 @@
     stopCalls();
     stopPresence();
     closeOverlays();
+    stopPin(); clearDrafts(); closeEditor();
     store.set('nanban-lock', 'null'); setLocked(false); prefs.clear();   // next login is with the password anyway
     me = null; current = null; urlCache.clear();
     if (channel) { sb.removeChannel(channel); channel = null; }
@@ -306,6 +310,8 @@
       const bottom = document.createElement('div'); bottom.className = 'bottom';
       const last = document.createElement('div'); last.className = 'last';
       last.textContent = r.last_at ? (r.last_sender === me.id ? 'You: ' : '') + preview({ kind: r.last_kind, body: r.last_body }) : 'Say hi';
+      const draft = getDraft(r.conversation_id);
+      if (draft) { const tag = document.createElement('b'); tag.className = 'draft'; tag.textContent = 'Draft: '; last.replaceChildren(tag, draft); }
       bottom.append(last);
       const marks = (r.muted ? '\u{1F515}' : '') + (r.pinned ? '\u{1F4CC}' : '');
       if (marks) { const s = document.createElement('span'); s.className = 'marks'; s.textContent = marks; bottom.append(s); }
@@ -415,6 +421,7 @@
     return img;
   }
   let playing = null;       // only one voice note plays at a time
+  const voiceRate = () => { const r = Number(store.get('nanban-speed')); return r === 1.5 || r === 2 ? r : 1; };
   function voicePlayer(m) {
     const wrap = document.createElement('div'); wrap.className = 'vp';
     const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'vp-btn';
@@ -437,9 +444,17 @@
         audio.addEventListener('pause', () => { btn.textContent = '▶'; btn.setAttribute('aria-label', 'Play voice note'); });
         audio.addEventListener('ended', reset);
       }
+      audio.defaultPlaybackRate = audio.playbackRate = voiceRate();
       audio.play().catch(() => toast('Could not play this voice note.'));
     });
-    wrap.append(btn, bar, dur);
+    const speed = button('', () => {
+      const next = { 1: 1.5, 1.5: 2, 2: 1 }[voiceRate()] || 1;
+      store.set('nanban-speed', String(next));
+      $('msgs').querySelectorAll('.vp-speed').forEach((x) => { x.textContent = next + '\u00d7'; });
+      if (playing) playing.playbackRate = next;
+    }, 'vp-speed');
+    speed.textContent = voiceRate() + '\u00d7'; speed.setAttribute('aria-label', 'Playback speed');
+    wrap.append(btn, bar, dur, speed);
     return wrap;
   }
   // Put text into an element with web links that can be tapped. Built from text nodes: never parsed as HTML.
@@ -471,7 +486,7 @@
       if (m.forwarded) { const f = document.createElement('span'); f.className = 'fwd'; f.textContent = 'Forwarded'; el.append(f); }
       if (m.reply_to) el.append(quoteBox(m.reply_to));
       if (kind === 'voice') el.append(voicePlayer(m));
-      else if (kind === 'text') el.append(text(m.body));
+      else if (kind === 'text') { const t = text(m.body), card = linkCard(t); if (card) { el.classList.add('has-lp'); el.append(card); } el.append(t); }
       else if (kind === 'image' || kind === 'video') { el.append(kind === 'image' ? mediaImg(m) : mediaVideo(m)); if (m.body) { const c = text(m.body); c.classList.add('cap'); el.append(c); } }
       else if (kind === 'file') el.append(docBox(m));
       else if (kind === 'sticker') {
@@ -506,6 +521,7 @@
 
   async function openChat(id, other) {
     stopRec(false);
+    saveDraft();
     current = { id, other };
     shownIds = new Set(); oldestId = 0; newestId = 0; hasMore = false; loadingOld = false; missed = 0; seenSent = 0; stick = true;
     theirs = { delivered: 0, read: 0 };
@@ -515,7 +531,8 @@
     setAvatar($('chat-avatar'), other.display_name, other.avatar_path);
     loadTheirProfile(other);
     applyWall();
-    $('msg-input').value = ''; syncComposer();
+    $('msg-input').value = getDraft(id); syncComposer();
+    watchPin(id);
     if (!history.state || !history.state.chat) history.pushState({ chat: true }, '');
     show('v-chat');
     watchStatus();
@@ -572,6 +589,8 @@
   }
   function closeChat() {
     stopRec(false);
+    saveDraft();
+    stopPin();
     if (playing) playing.pause();
     current = null;
     clearCtx();
@@ -584,6 +603,7 @@
   // Phone back button: close what is on top, then the chat, and only then leave the app.
   function closeOverlays() {
     let closed = false;
+    if (!$('edit').hidden) { closeEditor(); return true; }
     ['viewer', 'stk-modal', 'modal', 'set-modal', 'act-modal', 'pick-modal', 'send-modal', 'info-modal'].forEach((id) => { if (!$(id).hidden) { $(id).hidden = true; closed = true; } });
     return closed;
   }
@@ -649,6 +669,7 @@
   }
   function updateMsg(m) {
     quoted.set(m.id, m);
+    if (pinned && pinned.id === m.id) { pinned = { ...pinned, ...m }; showPin(); }
     if (byId.has(m.id)) {
       const old = byId.get(m.id);
       if (old.body !== m.body || old.deleted_at !== m.deleted_at || old.edited_at !== m.edited_at) { byId.set(m.id, m); redraw(m.id); }
@@ -765,6 +786,8 @@
       if (m.kind === 'text') item('Copy', () => copyText(m.body));
       if (m.media_path && m.kind !== 'sticker') item('Download', () => download(m));
       item('Forward', () => openForward(m));
+      const isPinned = pinned && pinned.id === m.id;
+      item(isPinned ? 'Unpin' : 'Pin', () => setPin(isPinned ? null : m));
       item(starred.has(m.id) ? 'Remove star' : 'Star', () => toggleStar(m));
       if (m.sender_id === me.id && m.kind === 'text' && Date.now() - new Date(m.created_at).getTime() < EDIT_MS) item('Edit', () => startEdit(m));
     }
@@ -920,6 +943,7 @@
     if (editing) { saveEdit(body); return; }
     $('msg-input').value = '';
     syncComposer();
+    saveDraft();
     lastTypingSent = 0;
     sendRow({ kind: 'text', body });
   });
@@ -1007,8 +1031,11 @@
   let outgoing = null;                      // chosen file waiting for "Send"
 
   $('btn-photo').addEventListener('click', () => openPicker('Attach', () => {
+    pickRow('Camera', 'Take a photo now', () => $('camera-input').click());
+    pickRow('Video camera', 'Record a video, up to 16 MB', () => $('camvideo-input').click());
     pickRow('Photos or videos', 'Up to 10 at once. Videos up to 16 MB each', () => $('photo-input').click());
     pickRow('Document', 'Any file up to 16 MB', () => $('file-input').click());
+    pickRow('Location', 'Send where you are now', sendLocation);
   }));
   function closePreview() {
     if (outgoing) (outgoing.many || [outgoing]).forEach((o) => URL.revokeObjectURL(o.url));
@@ -1030,6 +1057,7 @@
     else if (kind === 'video') { view = document.createElement('video'); view.controls = true; view.playsInline = true; view.src = outgoing.url; }
     else { view = document.createElement('p'); view.textContent = '\u{1F4C4} ' + outgoing.name + ' (' + fmtSize(blob.size) + ')'; }
     $('preview-box').append(view);
+    if (kind === 'image') { const item = outgoing; $('preview-box').append(button('\u270F\uFE0F Crop, draw, write', () => openEditor(item, view), 'link edit-open')); }
     $('caption').hidden = kind === 'file';
     $('send-modal').hidden = false;
   }
@@ -1598,8 +1626,8 @@
     if (!items.length || !current || current.id !== conv) return;
     outgoing = { many: items, conv, url: '' };
     const grid = document.createElement('div'); grid.className = 'gallery';
-    items.forEach((it) => { const v = document.createElement(it.kind === 'image' ? 'img' : 'video'); v.src = it.url; if (it.kind === 'image') v.alt = 'Photo to send'; grid.append(v); });
-    $('preview-box').append(line(items.length + ' selected', 'muted'), grid);
+    items.forEach((it) => { const v = document.createElement(it.kind === 'image' ? 'img' : 'video'); v.src = it.url; if (it.kind === 'image') { v.alt = 'Photo to send'; v.addEventListener('click', () => openEditor(it, v)); } grid.append(v); });
+    $('preview-box').append(line(items.length + ' selected. Tap a photo to edit it.', 'muted'), grid);
     $('caption').hidden = false;
     $('send-modal').hidden = false;
   }
@@ -2121,6 +2149,275 @@
     } catch (_e) { say('Backup stopped. Check the internet and the folder, then try again.'); }
     folderBusy = false;
   }
+
+  // ---------- link preview cards ----------
+  const PREVIEW_DAYS = 7 * 86400000;
+  let previews = null;
+  const asking = new Map();
+  function previewStore() {
+    if (!previews) { try { previews = JSON.parse(store.get('nanban-previews') || '{}') || {}; } catch (_e) { previews = {}; } }
+    return previews;
+  }
+  const ytId = (url) => (/(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:[^#]*&)?v=|live\/|shorts\/))([\w-]{11})/.exec(url) || [])[1];
+  const mapSpot = (url) => (/^https:\/\/maps\.google\.com\/\?q=(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)$/.exec(url) || null);
+  function askPreview(url) {
+    const hit = previewStore()[url];
+    if (hit && Date.now() - hit.at < PREVIEW_DAYS) return Promise.resolve(hit);
+    if (!asking.has(url)) asking.set(url, (async () => {
+      let data = null;
+      try { const r = await sb.functions.invoke('link-preview', { body: { url } }); if (!r.error) data = r.data; } catch (_e) { /* function not set up */ }
+      if (!data || !data.title) return null;            // try again next time the app is opened
+      const keep = { title: String(data.title).slice(0, 200), description: String(data.description || '').slice(0, 300), image: String(data.image || '').slice(0, 1000), at: Date.now() };
+      const all = previewStore();
+      all[url] = keep;
+      Object.keys(all).sort((a, b) => all[a].at - all[b].at).slice(0, -150).forEach((k) => delete all[k]);
+      store.set('nanban-previews', JSON.stringify(all));
+      return keep;
+    })());
+    return asking.get(url);
+  }
+  function fillCard(card, url, info) {
+    const follow = nearBottom();
+    card.replaceChildren();
+    if (info.image && /^https:\/\//i.test(info.image)) {
+      const img = document.createElement('img'); img.alt = ''; img.referrerPolicy = 'no-referrer'; img.src = info.image;
+      img.addEventListener('error', () => img.remove());
+      img.addEventListener('load', () => { if (stick) toBottom(); });
+      card.append(img);
+    }
+    const add = (cls, value) => { if (!value) return; const s = document.createElement('span'); s.className = cls; s.textContent = value; card.append(s); };
+    let host = '';
+    try { host = new URL(url).hostname.replace(/^www\./, ''); } catch (_e) { /* leave empty */ }
+    add('lp-title', info.title); add('lp-desc', info.description); add('lp-host', host);
+    card.hidden = false;
+    if (follow && $('msgs').contains(card)) toBottom();
+  }
+  // The card for the first link of a message.
+  function linkCard(textEl) {
+    const link = textEl.querySelector('a');
+    if (!link) return null;
+    const url = link.href;
+    const card = document.createElement('a'); card.className = 'lp'; card.href = url; card.target = '_blank'; card.rel = 'noopener noreferrer'; card.draggable = false; card.hidden = true;
+    const spot = mapSpot(url), yt = ytId(url);
+    if (spot) { fillCard(card, url, { title: '\u{1F4CD} Location', description: 'Tap to open in Maps' }); return card; }
+    const picture = yt ? 'https://i.ytimg.com/vi/' + yt + '/hqdefault.jpg' : '';
+    if (yt) fillCard(card, url, { title: 'YouTube video', image: picture });    // shows even before the title arrives
+    askPreview(url).then((info) => { if (info) fillCard(card, url, { ...info, image: picture || info.image }); });
+    return card;
+  }
+
+  // ---------- drafts ----------
+  const draftKey = (conv) => 'nanban-draft-' + (me ? me.id : '') + '-' + conv;
+  const getDraft = (conv) => store.get(draftKey(conv)) || '';
+  function saveDraft() {
+    if (!me || !current || editing) return;
+    const value = $('msg-input').value;
+    if (value.trim() || getDraft(current.id)) store.set(draftKey(current.id), value.trim() ? value : '');
+  }
+  function clearDrafts() { try { Object.keys(localStorage).filter((k) => k.startsWith('nanban-draft-')).forEach((k) => localStorage.removeItem(k)); } catch (_e) { /* private mode */ } }
+  $('msg-input').addEventListener('input', saveDraft);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveDraft(); });
+  window.addEventListener('pagehide', saveDraft);
+
+  // ---------- camera ----------
+  ['camera-input', 'camvideo-input'].forEach((id) => $(id).addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; choose(f, false); }));
+
+  // ---------- send my location ----------
+  function sendLocation() {
+    if (!current) return;
+    const conv = current.id;
+    const body = openInfo('Send location');
+    body.append(line('Finding where you are\u2026', 'muted'));
+    if (!navigator.geolocation) { body.replaceChildren(line('This phone cannot share its location.', 'error')); return; }
+    navigator.geolocation.getCurrentPosition((p) => {
+      if ($('info-modal').hidden || !current || current.id !== conv) return;
+      const url = 'https://maps.google.com/?q=' + p.coords.latitude.toFixed(6) + ',' + p.coords.longitude.toFixed(6);
+      const see = document.createElement('a'); see.href = url; see.target = '_blank'; see.rel = 'noopener noreferrer'; see.textContent = 'Check it on the map'; see.className = 'link';
+      body.replaceChildren(line('Found you, within about ' + Math.round(p.coords.accuracy) + ' metres. It is sent once; it does not follow you.', 'muted'), see,
+        rows(button('Send this location', () => { $('info-modal').hidden = true; if (current && current.id === conv) sendRow({ kind: 'text', body: '\u{1F4CD} My location\n' + url }); })));
+    }, () => { body.replaceChildren(line('Could not get the location. Turn location on and allow it for this app.', 'error')); }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 });
+  }
+
+  // ---------- pinned message ----------
+  let pinned = null, pinChannel = null;
+  function showPin() {
+    const m = pinned;
+    const on = !!(m && current && m.conversation_id === current.id && !m.deleted_at && !hidden.has(m.id));
+    $('pin-bar').hidden = !on;
+    if (on) $('pin-text').textContent = preview(m);
+  }
+  async function loadPin(conv) {
+    const { data: row } = await sb.from('pins').select('message_id').eq('conversation_id', conv).maybeSingle();
+    let m = null;
+    if (row && row.message_id) {
+      const { data } = await sb.from('messages').select(COLS + ', conversation_id').eq('id', row.message_id).maybeSingle();
+      m = data;
+    }
+    if (!current || current.id !== conv) return;
+    pinned = m; showPin();
+  }
+  function watchPin(conv) {
+    stopPin();
+    // its own channel: chat updates keep working even if set6.sql has not been run
+    pinChannel = sb.channel('pin-' + conv)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'pins', filter: 'conversation_id=eq.' + conv }, () => loadPin(conv))
+      .subscribe();
+    loadPin(conv);
+  }
+  function stopPin() {
+    if (pinChannel) { sb.removeChannel(pinChannel); pinChannel = null; }
+    pinned = null; $('pin-bar').hidden = true;
+  }
+  async function setPin(m) {
+    const conv = current && current.id;
+    if (!conv) return;
+    const { data, error } = m ? await sb.rpc('pin_message', { p_id: m.id }) : await sb.rpc('unpin_message', { p_conv: conv });
+    if (error || (m && data === false)) { toast('Could not pin. Has set6.sql been run?'); return; }
+    toast(m ? 'Pinned for both of you.' : 'Unpinned.');
+    loadPin(conv);
+  }
+  $('pin-go').addEventListener('click', () => { if (pinned) jumpTo(pinned.id); });
+  $('pin-off').addEventListener('click', () => setPin(null));
+
+  // ---------- shared from another app ----------
+  async function checkShare() {
+    if (!me || !window.caches) return;
+    let meta = null; const files = [];
+    try {
+      const box = await caches.open('nanban-share');
+      const res = await box.match('share-meta');
+      if (!res) return;
+      meta = await res.json();
+      for (const [i, f] of meta.files.entries()) { const r = await box.match('share-file-' + i); if (r) files.push(new File([await r.blob()], f.name, { type: f.type })); }
+      await caches.delete('nanban-share');
+    } catch (_e) { return; }
+    if (Date.now() - meta.at > 600000 || (!meta.text && !files.length)) return;
+    openPicker('Share to', async () => {
+      const { data } = await sb.rpc('chat_list');
+      if (!data || !data.length) { pickRow('No chats yet', 'Start a chat first, then share again.', () => {}); return; }
+      data.forEach((r) => pickRow(r.display_name, '@' + r.username, () => {
+        openChat(r.conversation_id, { id: r.other_id, username: r.username, display_name: r.display_name, avatar_path: r.avatar_path });
+        if (files.length) {
+          const media = files.filter((f) => f.type.startsWith('image/') || f.type.startsWith('video/'));
+          if (media.length > 1) { if (meta.text) $('caption').value = meta.text.slice(0, 1000); chooseMany(media); }
+          else { const f = media[0] || files[0]; choose(f, !media.length).then(() => { if (meta.text && media.length) $('caption').value = meta.text.slice(0, 1000); }); }
+          if (files.length > Math.max(1, media.length)) toast('Share documents one at a time.');
+        } else {
+          const box = $('msg-input');
+          box.value = (box.value.trim() ? box.value.trim() + '\n' : '') + meta.text.slice(0, 3900);
+          syncComposer(); saveDraft();
+        }
+      }));
+    });
+  }
+
+  // ---------- edit a photo before sending ----------
+  const PEN = ['#ff3b30', '#ffd60a', '#34c759', '#0a84ff', '#ffffff', '#000000'];
+  let ed = null;
+  const canvas = () => $('edit-canvas');
+  function fitCanvas() {
+    const c = canvas(), stage = $('edit-stage');
+    const k = Math.min(1, stage.clientWidth / c.width, stage.clientHeight / c.height);
+    c.style.width = Math.floor(c.width * k) + 'px'; c.style.height = Math.floor(c.height * k) + 'px';
+  }
+  const copyOf = (c) => { const x = document.createElement('canvas'); x.width = c.width; x.height = c.height; x.getContext('2d').drawImage(c, 0, 0); return x; };
+  function keepStep() { ed.past.push(copyOf(canvas())); if (ed.past.length > 8) ed.past.shift(); $('edit-undo').disabled = false; }
+  function paint(src) { const c = canvas(); c.width = src.width; c.height = src.height; c.getContext('2d').drawImage(src, 0, 0); fitCanvas(); }
+  function setTool(tool) {
+    ed.tool = tool; ed.crop = null; $('edit-box').hidden = true;
+    // its space is kept while cropping, so the photo does not move under the finger
+    $('edit-apply').hidden = tool !== 'crop'; $('edit-apply').style.visibility = 'hidden';
+    ['draw', 'text', 'crop'].forEach((t) => $('edit-' + t).classList.toggle('on', t === tool));
+    $('edit-colors').hidden = tool === 'crop';
+    $('edit-words').hidden = tool !== 'text';
+    $('edit-hint').textContent = tool === 'draw' ? 'Draw with your finger' : tool === 'text' ? 'Type, then tap the photo' : 'Drag over the part to keep';
+    fitCanvas();
+  }
+  async function openEditor(item, view) {
+    const img = new Image();
+    img.src = item.url;
+    try { await img.decode(); } catch (_e) { toast('Could not edit this photo.'); return; }
+    ed = { item, view, past: [], tool: 'draw', color: PEN[0], crop: null, down: null };
+    $('edit').hidden = false;
+    $('edit-undo').disabled = true; $('edit-words').value = '';
+    paint(img);
+    setTool('draw');
+    fitCanvas();
+  }
+  const closeEditor = () => { ed = null; $('edit').hidden = true; };
+  const point = (e) => {
+    const c = canvas(), r = c.getBoundingClientRect();
+    return { x: Math.max(0, Math.min(c.width, (e.clientX - r.left) * c.width / r.width)), y: Math.max(0, Math.min(c.height, (e.clientY - r.top) * c.height / r.height)) };
+  };
+  function pen(ctx) { ctx.strokeStyle = ctx.fillStyle = ed.color; ctx.lineWidth = Math.max(3, canvas().width / 130); ctx.lineCap = ctx.lineJoin = 'round'; }
+  canvas().addEventListener('pointerdown', (e) => {
+    if (!ed) return;
+    e.preventDefault(); canvas().setPointerCapture(e.pointerId);
+    const p = point(e), ctx = canvas().getContext('2d');
+    if (ed.tool === 'text') {
+      const words = $('edit-words').value.trim();
+      if (!words) { toast('Type the words first.'); return; }
+      keepStep(); pen(ctx);
+      const size = Math.max(18, Math.round(canvas().width / 14));
+      ctx.font = '700 ' + size + 'px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.lineWidth = size / 8; ctx.strokeStyle = ed.color === '#000000' ? '#ffffff' : '#000000';
+      ctx.strokeText(words, p.x, p.y, canvas().width); ctx.fillText(words, p.x, p.y, canvas().width);
+      return;
+    }
+    ed.down = p;
+    if (ed.tool === 'draw') { keepStep(); pen(ctx); ctx.beginPath(); ctx.arc(p.x, p.y, ctx.lineWidth / 2, 0, 7); ctx.fill(); }
+  });
+  canvas().addEventListener('pointermove', (e) => {
+    if (!ed || !ed.down) return;
+    const p = point(e);
+    if (ed.tool === 'draw') {
+      const ctx = canvas().getContext('2d');
+      pen(ctx); ctx.beginPath(); ctx.moveTo(ed.down.x, ed.down.y); ctx.lineTo(p.x, p.y); ctx.stroke();
+      ed.down = p;
+      return;
+    }
+    const x = Math.min(p.x, ed.down.x), y = Math.min(p.y, ed.down.y), w = Math.abs(p.x - ed.down.x), h = Math.abs(p.y - ed.down.y);
+    ed.crop = { x, y, w, h };
+    const c = canvas(), k = c.getBoundingClientRect().width / c.width, box = $('edit-box');
+    box.hidden = false;
+    Object.assign(box.style, { left: c.offsetLeft + x * k + 'px', top: c.offsetTop + y * k + 'px', width: w * k + 'px', height: h * k + 'px' });
+    $('edit-apply').style.visibility = w < 20 || h < 20 ? 'hidden' : 'visible';
+  });
+  ['pointerup', 'pointercancel'].forEach((t) => canvas().addEventListener(t, () => { if (ed) ed.down = null; }));
+  ['draw', 'text', 'crop'].forEach((t) => $('edit-' + t).addEventListener('click', () => { if (ed) setTool(t); }));
+  $('edit-apply').addEventListener('click', () => {
+    if (!ed || !ed.crop) return;
+    keepStep();
+    const k = ed.crop, part = document.createElement('canvas');
+    part.width = Math.round(k.w); part.height = Math.round(k.h);
+    part.getContext('2d').drawImage(canvas(), k.x, k.y, k.w, k.h, 0, 0, part.width, part.height);
+    paint(part); setTool('crop');
+  });
+  $('edit-rotate').addEventListener('click', () => {
+    if (!ed) return;
+    keepStep();
+    const c = canvas(), turned = document.createElement('canvas');
+    turned.width = c.height; turned.height = c.width;
+    const ctx = turned.getContext('2d'); ctx.translate(turned.width, 0); ctx.rotate(Math.PI / 2); ctx.drawImage(c, 0, 0);
+    paint(turned); setTool(ed.tool);
+  });
+  $('edit-undo').addEventListener('click', () => { if (!ed || !ed.past.length) return; paint(ed.past.pop()); $('edit-undo').disabled = !ed.past.length; setTool(ed.tool); });
+  PEN.forEach((color) => {
+    const b = button('', () => { if (!ed) return; ed.color = color; Array.from($('edit-colors').children).forEach((x) => x.classList.toggle('on', x === b)); });
+    b.style.background = color; b.setAttribute('aria-label', 'Colour ' + color); if (color === PEN[0]) b.className = 'on';
+    $('edit-colors').append(b);
+  });
+  $('edit-cancel').addEventListener('click', closeEditor);
+  $('edit-done').addEventListener('click', () => {
+    if (!ed) return;
+    const { item, view } = ed;
+    if (!ed.past.length) { closeEditor(); return; }
+    canvas().toBlob((blob) => {
+      if (blob) { URL.revokeObjectURL(item.url); item.blob = blob; item.url = URL.createObjectURL(blob); view.src = item.url; }
+      closeEditor();
+    }, 'image/jpeg', 0.85);
+  });
+  window.addEventListener('resize', () => { if (ed) fitCanvas(); });
 
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 

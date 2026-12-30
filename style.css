@@ -381,3 +381,45 @@ html,body{overflow:hidden;overscroll-behavior:none}
 
 /* ---- links in messages ---- */
 .msg .text a{color:inherit;text-decoration:underline;text-underline-offset:2px;font-weight:500;-webkit-touch-callout:none}
+
+/* ---- link preview ---- */
+.msg.has-lp{width:320px;max-width:82%}
+.lp{display:block;color:inherit;text-decoration:none;background:rgba(0,0,0,.14);border-radius:10px;overflow:hidden;margin:0 -4px 6px;white-space:normal;-webkit-touch-callout:none}
+.lp[hidden]{display:none}
+.lp img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;background:rgba(0,0,0,.2)}
+.lp span{display:block;padding:0 10px;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+.lp span:first-of-type{padding-top:8px}
+.lp span:last-of-type{padding-bottom:8px}
+.lp .lp-title{font-weight:700;font-size:14.5px}
+.lp .lp-desc{font-size:13px;opacity:.75}
+.lp .lp-host{font-size:12px;opacity:.6}
+/* ---- voice speed, drafts ---- */
+.vp-speed{border:0;border-radius:11px;background:rgba(0,0,0,.18);color:inherit;font-size:12px;font-weight:700;min-width:34px;height:26px;flex-shrink:0}
+.draft{color:var(--danger);font-weight:600}
+/* ---- pinned message ---- */
+.pin-bar{display:flex;align-items:center;gap:4px;flex-shrink:0;background:var(--surface2);border-bottom:1px solid var(--line);padding:2px 6px 2px 14px}
+.pin-bar[hidden]{display:none}
+#pin-go{flex:1;min-width:0;border:0;background:none;color:var(--text);text-align:left;padding:6px 0}
+#pin-go b{display:block;font-size:12px;color:var(--accent)}
+#pin-go span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px}
+/* ---- photo editor ---- */
+.edit-open{display:block;margin:8px auto 0}
+.edit{position:absolute;inset:0;z-index:12;background:#0b0b0c;color:#f4f1e8;display:flex;flex-direction:column;gap:10px;padding:max(10px,env(safe-area-inset-top)) 12px max(10px,env(safe-area-inset-bottom))}
+.edit[hidden]{display:none}
+.edit button{border:0;border-radius:20px;background:rgba(255,255,255,.14);color:#fff;font-weight:600;min-height:42px;padding:0 18px}
+.edit button.on{background:#f4f1e8;color:#14120a}
+.edit button.go{background:var(--gold);color:#14120a}
+.edit button:disabled{opacity:.4}
+.edit button[hidden],.edit input[hidden],#edit-colors[hidden]{display:none}
+.edit-top,.edit-tools{display:flex;justify-content:space-between;gap:8px;flex-shrink:0}
+.edit-tools button{flex:1;padding:0}
+#edit-hint{margin:0;text-align:center;font-size:13px;color:#a9a391}
+#edit-stage{flex:1;min-height:0;position:relative;display:flex;align-items:center;justify-content:center;overflow:hidden}
+#edit-canvas{touch-action:none;display:block}
+#edit-box{position:absolute;border:2px dashed #fff;box-shadow:0 0 0 999px rgba(0,0,0,.55);pointer-events:none}
+#edit-box[hidden]{display:none}
+#edit-apply{align-self:center;flex-shrink:0}
+#edit-words{flex-shrink:0;background:#1c1b18;color:#fff;border:1px solid #444;border-radius:12px;padding:10px 12px;font-size:16px}
+#edit-colors{display:flex;justify-content:center;gap:12px;flex-shrink:0}
+.edit #edit-colors button{width:32px;height:32px;min-height:0;padding:0;border-radius:50%;border:2px solid rgba(255,255,255,.35)}
+.edit #edit-colors button.on{border:4px solid #fff;outline:2px solid var(--gold)}

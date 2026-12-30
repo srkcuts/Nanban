@@ -50,6 +50,10 @@
       <button type="button" id="btn-call" class="icon-btn flat" aria-label="Voice call"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/></svg></button>
       <button type="button" id="btn-menu" class="icon-btn flat" aria-label="Chat menu">&#8942;</button>
     </header>
+    <div id="pin-bar" class="pin-bar" hidden>
+      <button type="button" id="pin-go"><b>&#128204; Pinned</b><span id="pin-text"></span></button>
+      <button type="button" id="pin-off" class="icon-btn flat" aria-label="Unpin">&#215;</button>
+    </div>
     <div class="msgs-wrap">
       <div id="msgs" class="msgs" aria-live="polite"></div>
       <button type="button" id="btn-down" class="down" aria-label="Go to latest message" hidden>&#8595;<span id="down-count" hidden></span></button>
@@ -104,6 +108,8 @@
     </div>
     <input id="photo-input" type="file" accept="image/*,video/*" multiple hidden>
     <input id="file-input" type="file" hidden>
+    <input id="camera-input" type="file" accept="image/*" capture="environment" hidden>
+    <input id="camvideo-input" type="file" accept="video/*" capture="environment" hidden>
     <input id="sticker-input" type="file" accept="image/*" hidden>
   </section>
 
@@ -173,6 +179,25 @@
   </div>
   <input id="avatar-input" type="file" accept="image/*" hidden>
   <input id="wall-input" type="file" accept="image/*" hidden>
+
+  <div id="edit" class="edit" role="dialog" aria-label="Edit photo" hidden>
+    <div class="edit-top">
+      <button type="button" id="edit-cancel">Cancel</button>
+      <button type="button" id="edit-undo">Undo</button>
+      <button type="button" id="edit-done" class="go">Done</button>
+    </div>
+    <p id="edit-hint"></p>
+    <div id="edit-stage"><canvas id="edit-canvas"></canvas><div id="edit-box" hidden></div></div>
+    <button type="button" id="edit-apply" class="go" hidden>Crop to this</button>
+    <input id="edit-words" maxlength="60" placeholder="Words to put on the photo" aria-label="Words to put on the photo" hidden>
+    <div id="edit-colors"></div>
+    <div class="edit-tools">
+      <button type="button" id="edit-crop">Crop</button>
+      <button type="button" id="edit-draw">Draw</button>
+      <button type="button" id="edit-text">Text</button>
+      <button type="button" id="edit-rotate">Rotate</button>
+    </div>
+  </div>
 
   <div id="viewer" class="viewer" hidden>
     <img id="viewer-img" alt="Photo">

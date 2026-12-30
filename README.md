@@ -132,3 +132,11 @@ insert into private_settings (key, value) values ('ice_servers', jsonb_build_arr
   'username', 'USERNAME', 'credential', 'PASSWORD'))::text)
 on conflict (key) do update set value = excluded.value;
 ```
+
+## Set 6: link preview, camera, share to Nanban, voice speed, drafts, photo edit, location, pin
+
+1. Supabase > SQL Editor: run `sql/set6.sql` once.
+2. Supabase > Edge Functions: new function named `link-preview`, paste `edge-function/link-preview.ts`,
+   deploy, and turn "Verify JWT" OFF.
+3. Upload the app files.
+4. "Share to Nanban" (Android): remove the installed app and install it again, so the phone learns about it.
